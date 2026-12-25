@@ -4,6 +4,7 @@ endif
 include $(DEVKITARM)/3ds_rules
 
 TARGET := front1914
+DEPSDIR := .
 APP_TITLE := Front 1914
 APP_DESCRIPTION := Стратегия 1914
 APP_AUTHOR := homebrew
@@ -18,7 +19,8 @@ all: $(TARGET).3dsx
 $(TARGET).elf: $(OBJS)
 	$(CC) $(LDFLAGS) $(OBJS) $(LIBS) -o $@
 $(TARGET).3dsx: $(TARGET).elf $(TARGET).smdh
-$(TARGET).smdh: $(APP_ICON)
-APP_ICON := $(CTRULIB)/default_icon.png
+	3dsxtool $(TARGET).elf $@ --smdh=$(TARGET).smdh
+$(TARGET).smdh:
+	smdhtool --create "$(APP_TITLE)" "$(APP_DESCRIPTION)" "$(APP_AUTHOR)" $(CTRULIB)/default_icon.png $@
 clean:
 	rm -f $(OBJS) $(TARGET).elf $(TARGET).3dsx $(TARGET).smdh
