@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "game.h"
+#define C2D_Color32(r,g,b,a) ((u32)((r) | ((g) << 8) | ((b) << 16) | ((u32)(a) << 24)))
 
 static C2D_TextBuf tbuf;
 static const u32 COL[NCOUNTRY] = {
