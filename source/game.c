@@ -1,187 +1,566 @@
 #include <stdio.h>
-#include <stdlib.h>
+#include <stdarg.h>
 #include <string.h>
+#define MAPDATA_TABLES
 #include "game.h"
-#include "mapdata.h"
-
-#define RECRUIT_MEN 10
-#define RECRUIT_SUP 30
-#define MOVE_DAYS 12
 
 Country countries[NCOUNTRY];
 Province prov[NPROV];
 Division divs[MAXDIV];
-int day, player, winner;
+int day, winner;
+unsigned map_version;
+int history[2][HIST], hist_n;
 
-/* схематичная карта под нижний экран 320x240; industry 0..3 */
-static const Province MAP[NPROV] = {
- {"Лондон",62,78,ENG,3},{"Манчестер",44,52,ENG,3},
- {"Брест",42,126,FRA,1},{"Кале",82,100,FRA,1},{"Париж",80,122,FRA,3},{"Бордо",56,162,FRA,1},
- {"Лион",90,154,FRA,2},{"Марсель",94,180,FRA,1},{"Лотарингия",103,124,FRA,2},
- {"Брюссель",96,100,BEL,2},
- {"Рур",116,94,GER,3},{"Гамбург",132,72,GER,2},{"Берлин",156,82,GER,3},{"Мюнхен",134,124,GER,2},
- {"Эльзас",116,122,GER,1},{"Силезия",174,100,GER,3},{"Пруссия",192,70,GER,1},
- {"Прага",158,108,AUH,2},{"Вена",170,126,AUH,3},{"Будапешт",192,134,AUH,2},{"Галиция",210,112,AUH,1},
- {"Триест",150,146,AUH,1},{"Босния",176,164,AUH,0},
- {"Милан",122,148,ITA,2},{"Венеция",138,146,ITA,1},{"Рим",140,180,ITA,2},{"Неаполь",160,198,ITA,1},
- {"Белград",196,160,SER,1},
- {"Бухарест",234,154,ROM,1},{"София",222,176,BUL,1},{"Афины",212,220,GRE,1},
- {"Стамбул",248,192,TUR,2},{"Анкара",284,196,TUR,1},{"Эрзурум",312,186,TUR,0},
- {"Варшава",200,88,RUS,2},{"Рига",214,48,RUS,1},{"Петербург",244,26,RUS,3},{"Минск",234,74,RUS,1},
- {"Киев",250,104,RUS,2},{"Одесса",258,134,RUS,1},{"Москва",286,54,RUS,3},{"Харьков",284,108,RUS,2},
- {"Царицын",308,124,RUS,1},{"Кавказ",312,160,RUS,1},
- {"Берн",112,142,NEU,0},{"Мадрид",26,190,NEU,0},
+const char *BAT_NAME[NBAT] = {"Пехота", "Пулемёты", "Артиллерия", "Конница", "Сапёры", "Танки"};
+const char *TPL_NAME[NTPL] = {"Пехотная", "Штурмовая", "Подвижная"};
+const char *TECH_NAME[NTECH] = {"Стрелковое оружие", "Артиллерия", "Промышленность", "Штабы и связь", "Танки", "Авиация"};
+const int TECH_MAX[NTECH] = {4, 4, 4, 3, 3, 3};
+static const int TECH_YEAR[NTECH] = {1914, 1914, 1914, 1914, 1916, 1915};
+const char *TERRAIN_NAME[4] = {"равнина", "горы", "лес", "болота"};
+
+/* атака, защита, организация, люди, снаряжение, ширина */
+static const int BAT[NBAT][6] = {
+    {4, 6, 10, 1, 4, 2}, {3, 10, 6, 1, 6, 1}, {10, 4, 1, 1, 10, 3},
+    {4, 3, 8, 1, 6, 2},  {2, 6, 7, 1, 5, 1},  {14, 8, 3, 1, 20, 2},
 };
 
-/* соседи по карте; третье число 1 = морской путь (только для Антанты) */
-static const unsigned char EDGE[][3] = {
- {0,3,1},{0,2,1},
- {0,1,0}, {2,4,0}, {2,5,0}, {3,4,0}, {3,8,0}, {3,9,0}, {4,5,0}, {4,6,0},
- {4,8,0}, {5,6,0}, {5,7,0}, {5,45,0}, {6,7,0}, {6,8,0}, {6,23,0}, {6,44,0},
- {7,23,0}, {7,45,0}, {8,9,0}, {8,14,0}, {8,44,0}, {9,10,0}, {9,14,0}, {10,11,0},
- {10,12,0}, {10,13,0}, {10,14,0}, {11,12,0}, {12,13,0}, {12,15,0}, {12,16,0}, {12,17,0},
- {13,14,0}, {13,17,0}, {13,21,0}, {14,44,0}, {15,16,0}, {15,17,0}, {15,18,0}, {15,34,0},
- {16,34,0}, {17,18,0}, {18,19,0}, {18,20,0}, {18,21,0}, {19,20,0}, {19,21,0}, {19,22,0},
- {19,28,0}, {20,28,0}, {20,34,0}, {20,38,0}, {20,39,0}, {21,22,0}, {21,23,0}, {21,24,0},
- {21,44,0}, {22,27,0}, {22,28,0}, {23,24,0}, {23,25,0}, {23,44,0}, {24,25,0}, {25,26,0},
- {27,28,0}, {27,29,0}, {27,30,0}, {28,29,0}, {28,39,0}, {29,30,0}, {29,31,0}, {30,32,0},
- {31,32,0}, {32,33,0}, {33,43,0}, {34,35,0}, {34,37,0}, {34,38,0}, {35,36,0}, {35,37,0},
- {36,37,0}, {36,40,0}, {37,38,0}, {37,40,0}, {38,39,0}, {38,40,0}, {38,41,0}, {39,41,0},
- {39,43,0}, {40,41,0}, {40,42,0}, {41,42,0}, {41,43,0}, {42,43,0},
+/* программы развития: {название, эффект, величина} */
+enum { F_IND, F_MEN, F_SUP, F_ATK, F_DEF, F_MORALE, F_RES };
+typedef struct { const char *name; int kind, val; } Focus;
+static const Focus GENERIC[5] = {
+    {"Военные займы", F_SUP, 500}, {"Всеобщая мобилизация", F_MEN, 120}, {"Военная экономика", F_IND, 15},
+    {"Полевые укрепления", F_DEF, 10}, {"Пропаганда", F_MORALE, 12},
 };
-#define NEDGE ((int)(sizeof EDGE / sizeof EDGE[0]))
+static const Focus OWNF[NMAIN][5] = {
+ {{"План наступления на западе",F_ATK,10},{"Крупповские заводы",F_IND,15},{"Штурмовые отряды",F_ATK,10},{"Хлебные карточки",F_MORALE,10},{"Институты кайзера",F_RES,15}},
+ {{"Горные бригады",F_DEF,10},{"Два трона, одна армия",F_MORALE,10},{"Заводы Шкода",F_IND,15},{"Крепости Галиции",F_DEF,10},{"Венгерский хлеб",F_SUP,300}},
+ {{"Священное единение",F_MORALE,15},{"Семьдесят пятый калибр",F_ATK,10},{"Такси на фронт",F_DEF,10},{"Колониальные войска",F_MEN,100},{"Военные заводы Луары",F_IND,10}},
+ {{"Армия Китченера",F_MEN,200},{"Морская блокада",F_SUP,600},{"Министерство снарядов",F_IND,15},{"Сухопутные корабли",F_RES,20},{"Помощь доминионов",F_MEN,100}},
+ {{"Паровой каток",F_MEN,250},{"Военно-промышленные комитеты",F_IND,15},{"Брусиловская школа",F_ATK,15},{"Мурманская дорога",F_SUP,400},{"Земский союз",F_MORALE,8}},
+ {{"Альпийские стрелки",F_ATK,10},{"Заводы севера",F_IND,15},{"Священный эгоизм",F_MORALE,10},{"Линия Пьяве",F_DEF,15},{"Призыв 1899 года",F_MEN,100}},
+ {{"Народное ополчение",F_MEN,40},{"Оборона гор",F_DEF,15},{"Французские поставки",F_SUP,300},{"Опыт балканских войн",F_ATK,10},{"Стоять насмерть",F_MORALE,20}},
+ {{"Форты Льежа",F_DEF,15},{"Открыть шлюзы",F_DEF,10},{"Король с армией",F_MORALE,20},{"Помощь союзников",F_SUP,300},{"Конголезские ресурсы",F_SUP,200}},
+ {{"Оборона проливов",F_DEF,15},{"Немецкая миссия",F_ATK,10},{"Багдадская дорога",F_IND,10},{"Анатолийский призыв",F_MEN,80},{"Священная война",F_MORALE,10}},
+ {{"Реванш за 1913",F_ATK,10},{"Македонский фронт",F_DEF,10},{"Крестьянская армия",F_MEN,50},{"Германские кредиты",F_SUP,300},{"Арсенал Софии",F_IND,10}},
+ {{"Нефть Плоешти",F_SUP,400},{"Карпатские перевалы",F_DEF,10},{"Великая Румыния",F_MORALE,15},{"Французские советники",F_ATK,10},{"Призыв в сёлах",F_MEN,60}},
+ {{"Единое правительство",F_MORALE,15},{"Порт Салоники",F_SUP,300},{"Горная война",F_DEF,10},{"Мобилизация островов",F_MEN,40},{"Модернизация армии",F_ATK,10}},
+ {{"Экспедиционный корпус",F_MEN,40},{"Атлантические порты",F_SUP,200},{"Республиканская армия",F_MORALE,10},{"Колонии",F_SUP,200},{"Военные советники",F_ATK,5}},
+};
+static const char *EFFECT_FMT[7] = {"промышленность +%d%%", "людские резервы +%d", "снаряжение +%d", "атака +%d%%", "защита +%d%%", "боевой дух +%d", "исследования +%d%%"};
 
-int edge_count(void) { return NEDGE; }
-const unsigned char *map_grid(void) { return MAPGRID; }
-void edge_get(int i, int *a, int *b, bool *sea) { *a = EDGE[i][0]; *b = EDGE[i][1]; *sea = EDGE[i][2]; }
-
-bool adjacent(int a, int b, int c) {
-    for (int i = 0; i < NEDGE; i++)
-        if ((EDGE[i][0] == a && EDGE[i][1] == b) || (EDGE[i][0] == b && EDGE[i][1] == a))
-            return !EDGE[i][2] || countries[c].side == ENTENTE;
-    return false;
+static const Focus *focus_get(int c, int f) { return f < 5 ? &OWNF[c][f] : &GENERIC[f - 5]; }
+const char *focus_name(int c, int f) { return focus_get(c, f)->name; }
+const char *focus_effect(int c, int f) {
+    static char s[64];
+    snprintf(s, sizeof s, EFFECT_FMT[focus_get(c, f)->kind], focus_get(c, f)->val);
+    return s;
 }
 
-int count_divs(int p, int c) {
-    int n = 0;
-    for (int i = 0; i < MAXDIV; i++)
-        if (divs[i].used && divs[i].prov == p && (c < 0 || divs[i].country == c)) n++;
-    return n;
+static unsigned rs;
+static int lucky;                     /* чья сторона в этой партии крепче духом */
+static int rnd(int n) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs % n; }
+
+/* ---------- хроника ---------- */
+static char logs[NLOG][128];
+static int log_day[NLOG], log_count;
+static void say(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(logs[log_count % NLOG], sizeof logs[0], fmt, ap);
+    va_end(ap);
+    log_day[log_count++ % NLOG] = day;
+}
+const char *log_line(int back, int *when) {
+    if (back >= log_count || back >= NLOG) return NULL;
+    int i = (log_count - 1 - back) % NLOG;
+    *when = log_day[i];
+    return logs[i];
 }
 
-static bool spawn(int c, int p) {
-    for (int i = 0; i < MAXDIV; i++)
-        if (!divs[i].used) { divs[i] = (Division){true, c, p, 100, -1, 0}; return true; }
-    return false;
+void date_str(int d, char *out, int n) {
+    static const int len[12] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    static const char *mn[12] = {"янв","фев","мар","апр","мая","июн","июл","авг","сен","окт","ноя","дек"};
+    int y = 1914, m = 7;
+    for (;;) {
+        int l = len[m] + (m == 1 && y % 4 == 0);
+        if (d < l) break;
+        d -= l; if (++m == 12) { m = 0; y++; }
+    }
+    snprintf(out, n, "%d %s %d", d + 1, mn[m], y);
 }
+static int year(void) { return 1914 + (day + 212) / 365; }
+static bool winter(void) { int d = (day + 212) % 365; return d < 70 || d > 320; }
 
-bool recruit(int c, int p) {
-    Country *k = &countries[c];
-    if (!k->alive || prov[p].owner != c || k->men < RECRUIT_MEN || k->supply < RECRUIT_SUP) return false;
-    if (!spawn(c, p)) return false;
-    k->men -= RECRUIT_MEN; k->supply -= RECRUIT_SUP;
-    return true;
-}
-
-static void deploy(int c, int p, int n) { while (n--) spawn(c, p); }
-
-void game_init(int pc) {
-    static const struct { const char *n; int side, men, cap; } C[NCOUNTRY] = {
-        {"Германия", CENTRAL, 300, 12}, {"Австро-Венгрия", CENTRAL, 220, 18},
-        {"Франция", ENTENTE, 220, 4}, {"Британия", ENTENTE, 160, 0}, {"Россия", ENTENTE, 250, 36},
-        {"Италия", PEACE, 160, 25}, {"Сербия", ENTENTE, 40, 27}, {"Бельгия", ENTENTE, 30, 9},
-        {"Турция", PEACE, 140, 31}, {"Болгария", PEACE, 50, 29}, {"Румыния", PEACE, 70, 28},
-        {"Греция", PEACE, 40, 30}, {"Нейтралы", PEACE, 0, 44},
-    };
-    for (int i = 0; i < NCOUNTRY; i++)
-        countries[i] = (Country){C[i].n, C[i].side, true, C[i].men, 100, C[i].cap};
-    memcpy(prov, MAP, sizeof MAP);
-    for (int p = 0; p < NPROV; p++) { prov[p].x = SITE[p][0]; prov[p].y = SITE[p][1]; }
-    memset(divs, 0, sizeof divs);
-    day = 0; player = pc; winner = -1;
-    deploy(GER,14,6); deploy(GER,10,6); deploy(GER,16,4); deploy(GER,15,3); deploy(GER,12,3);
-    deploy(AUH,20,5); deploy(AUH,19,3); deploy(AUH,22,3); deploy(AUH,18,2);
-    deploy(FRA,8,6); deploy(FRA,4,4); deploy(FRA,3,2); deploy(FRA,6,1);
-    deploy(ENG,3,3); deploy(ENG,0,2);
-    deploy(RUS,34,3); deploy(RUS,38,2); deploy(RUS,37,2); deploy(RUS,35,1); deploy(RUS,43,1);
-    deploy(SER,27,3); deploy(BEL,9,2);
-    deploy(ITA,24,3); deploy(ITA,23,2); deploy(ITA,25,1);
-    deploy(TUR,31,3); deploy(TUR,33,2); deploy(BUL,29,3); deploy(ROM,28,3); deploy(GRE,30,2);
-}
-
+/* ---------- карта ---------- */
+static short adj[NPROV][16];
+static unsigned char adj_sea[NPROV][16], nadj[NPROV];
+const unsigned short (*map_rle(void))[2] { return MAPRLE; }
+void edge_get(int i, int *a, int *b, bool *sea) { *a = EDGEDEF[i][0]; *b = EDGEDEF[i][1]; *sea = EDGEDEF[i][2]; }
+static bool allied(int a, int b) { return a == b || (countries[a].side != PEACE && countries[a].side == countries[b].side); }
 static bool enemies(int a, int b) {
     int x = countries[a].side, y = countries[b].side;
     return x != PEACE && y != PEACE && x != y;
 }
+static bool can_enter(int c, int p) { int o = prov[p].owner; return allied(c, o) || enemies(c, o); }
+/* морем ходит только Антанта и только в свои земли */
+static bool passable(int a, int k, int c) { return !adj_sea[a][k] || (countries[c].side == ENTENTE && allied(c, prov[adj[a][k]].owner)); }
 
-static bool can_enter(int c, int p) {
-    int o = prov[p].owner;
-    return o == c || enemies(c, o) || (countries[c].side != PEACE && countries[c].side == countries[o].side);
+/* ---------- дивизии ---------- */
+bool bat_unlocked(int c, int b) { return b != 5 || countries[c].tech[4] > 0; }
+
+Stats tpl_stats(int c, int t) {
+    const Country *k = &countries[c];
+    const unsigned char *n = k->tpl[t].bat;
+    Stats s = {0, 0, 0, 0, 0, 0, 0};
+    int total = 0, org = 0;
+    for (int b = 0; b < NBAT; b++) {
+        int a = n[b] * BAT[b][0], d = n[b] * BAT[b][1];
+        if (b < 2 || b == 3) { a = a * (100 + k->tech[0] * 10) / 100; d = d * (100 + k->tech[0] * 12) / 100; }
+        if (b == 2) a = a * (100 + k->tech[1] * 18) / 100;
+        if (b == 5) a = a * (100 + k->tech[4] * 20) / 100;
+        s.attack += a; s.defense += d; org += n[b] * BAT[b][2]; total += n[b];
+        s.men += n[b] * BAT[b][3]; s.cost += n[b] * BAT[b][4]; s.width += n[b] * BAT[b][5];
+    }
+    s.org = total ? 20 + org * 8 / total + k->tech[3] * 8 : 0;
+    s.attack = s.attack * (100 + k->atk + k->tech[5] * 5) / 100;
+    s.defense = s.defense * (100 + k->def + n[4] * 5) / 100;
+    s.move_days = total && n[3] * 2 >= total ? 6 : n[2] + n[5] > 3 ? 12 : 10;
+    return s;
 }
 
-int order_move(int from, int to) {
-    if (from == to || !adjacent(from, to, player) || !can_enter(player, to)) return 0;
-    int n = 0;
+void tpl_change(int c, int t, int b, int delta) {
+    unsigned char *n = countries[c].tpl[t].bat;
+    int total = 0;
+    for (int i = 0; i < NBAT; i++) total += n[i];
+    if (delta > 0 && (total >= 12 || !bat_unlocked(c, b))) return;
+    if (delta < 0 && (!n[b] || total <= 1)) return;
+    n[b] += delta;
+}
+
+int country_divs(int c) { int n = 0; for (int i = 0; i < MAXDIV; i++) n += divs[i].used && divs[i].country == c; return n; }
+int country_industry(int c) {
+    int s = 0;
+    for (int p = 0; p < NPROV; p++) if (prov[p].owner == c) s += prov[p].core == c ? prov[p].industry : prov[p].industry / 2;
+    return s;
+}
+
+static bool spawn(int c, int p, int t) {
     for (int i = 0; i < MAXDIV; i++)
-        if (divs[i].used && divs[i].country == player && divs[i].prov == from) {
-            divs[i].target = to; divs[i].days = MOVE_DAYS; n++;
+        if (!divs[i].used) {
+            divs[i] = (Division){true, true, c, t, p, -1, 0, 100, 100, 0};
+            countries[c].raised++;
+            return true;
         }
-    return n;
+    return false;
 }
 
+/* ---------- флот и авиация ---------- */
+const char *SEA_NAME[NSEA] = {"Северное море", "Средиземное море", "Балтика", "Чёрное море"};
+const char *SHIP_NAME[NSHIP] = {"Линкоры", "Крейсеры", "Подлодки"};
+const char *AIR_NAME[NAIR] = {"Истребители", "Бомбардировщики"};
+
+int sea_of(int c) {
+    if (c == ENG || c == GER || c == BEL || c == POR) return 0;
+    if (c == FRA || c == ITA || c == AUH || c == GRE) return 1;
+    if (c == RUS) return 2;
+    return 3;                                  /* Турция, Болгария, Румыния, Сербия */
+}
+static int ship_power(const Country *k) { return k->ships[SHIP_BB] * 10 + k->ships[SHIP_CR] * 3; }
+int sea_power(int sea, int side) {
+    int v = 0;
+    for (int c = 0; c < NMAIN; c++)
+        if (countries[c].alive && countries[c].side == side && sea_of(c) == sea) v += ship_power(&countries[c]);
+    return v;
+}
+static int share(int e, int c, int side) { int all = e + c; return all ? (side == ENTENTE ? e : c) * 100 / all : 50; }
+int sea_control(int side) {
+    int v[2] = {0, 0};
+    for (int s = 0; s < NSEA; s++) { v[0] += sea_power(s, 0); v[1] += sea_power(s, 1); }
+    return share(v[0], v[1], side);
+}
+int air_control(int side) {
+    int v[2] = {0, 0};
+    for (int c = 0; c < NMAIN; c++)
+        if (countries[c].alive && countries[c].side >= 0) v[countries[c].side] += countries[c].planes[AIR_FIGHTER];
+    return share(v[0], v[1], side);
+}
+int sub_pressure(void) {
+    int subs = 0, escort = 0;
+    for (int c = 0; c < NMAIN; c++) {
+        const Country *k = &countries[c];
+        if (!k->alive) continue;
+        if (k->side == CENTRAL) subs += k->ships[SHIP_SUB];
+        if (k->side == ENTENTE) escort += k->ships[SHIP_CR];
+    }
+    int v = subs * 100 / (escort + 40);
+    return v > 50 ? 50 : v;
+}
+
+static void sink(int sea, int side, int hits) {
+    for (int tries = 0; tries < 200 && hits > 0; tries++) {
+        int c = rnd(NMAIN), t = rnd(3) ? SHIP_CR : SHIP_BB;
+        Country *k = &countries[c];
+        if (!k->alive || k->side != side || sea_of(c) != sea || !k->ships[t]) continue;
+        k->ships[t]--; k->ships_lost++; hits--;
+    }
+}
+
+static void naval(void) {                      /* раз в неделю */
+    for (int sea = 0; sea < NSEA; sea++) {
+        int e = sea_power(sea, ENTENTE), c = sea_power(sea, CENTRAL);
+        if (!e || !c || rnd(45)) continue;
+        int le = 1 + c * 3 / (e + c) + rnd(2), lc = 1 + e * 3 / (e + c) + rnd(2);
+        sink(sea, ENTENTE, le); sink(sea, CENTRAL, lc);
+        say("Морской бой: %s. Потоплено: Антанта %d, Центр %d.", SEA_NAME[sea], le, lc);
+    }
+    for (int c = 0; c < NMAIN; c++) {
+        Country *k = &countries[c];
+        if (!k->alive || k->side == PEACE) continue;
+        int yard = c == ENG ? 3 : c == GER ? 2 : c == FRA || c == ITA ? 1 : 0;
+        if (yard && k->supply > 300 && rnd(10) < yard) {
+            int t = c == GER && year() >= 1915 && rnd(3) ? SHIP_SUB : rnd(4) ? SHIP_CR : SHIP_BB;
+            k->ships[t]++; k->supply -= t == SHIP_BB ? 80 : 30;
+        }
+        if (k->ships[SHIP_SUB] && rnd(20) == 0) k->ships[SHIP_SUB]--;     /* охота на лодки */
+    }
+}
+
+static void air_war(void) {                    /* раз в неделю */
+    for (int c = 0; c < NMAIN; c++) {
+        Country *k = &countries[c];
+        if (!k->alive || k->side == PEACE) continue;
+        int rate = country_industry(c) * (1 + k->tech[5]) / 8;
+        for (int n = 0; n < rate && k->supply > 150; n++) {
+            int t = k->tech[5] && rnd(3) == 0 ? AIR_BOMBER : AIR_FIGHTER;
+            if (k->planes[t] >= 60 + country_industry(c) * 4) break;
+            k->planes[t]++; k->supply -= t == AIR_BOMBER ? 6 : 3;
+        }
+        for (int t = 0; t < NAIR; t++) {       /* потери в боях и авариях */
+            int lost = k->planes[t] * (3 + air_control(!k->side) / 12 + rnd(4)) / 100;
+            k->planes[t] -= lost; k->planes_lost += lost;
+        }
+        int b = k->planes[AIR_BOMBER];
+        if (b > 10 && rnd(200) < b) {          /* налёт на тыл противника */
+            int v = rnd(NMAIN);
+            Country *t = &countries[v];
+            if (t->alive && t->side == !k->side) {
+                t->supply -= 40; if (t->supply < 0) t->supply = 0;
+                t->morale--;
+                if (rnd(6) == 0) say("Авиация (%s) бомбит: %s.", k->name, prov[t->capital].name);
+            }
+        }
+    }
+}
+
+/* ---------- старт ---------- */
+void game_init(unsigned seed) {
+    static const struct { const char *n; int side, men, sup, div; const char *cap; } C[NCOUNTRY] = {
+        {"Германия",CENTRAL,1000,1100,46,"Берлин"}, {"Австро-Венгрия",CENTRAL,700,700,30,"Вена"},
+        {"Франция",ENTENTE,520,700,27,"Париж"}, {"Британия",ENTENTE,450,800,8,"Лондон"},
+        {"Россия",ENTENTE,1000,400,26,"Петербург"}, {"Италия",PEACE,480,500,16,"Рим"},
+        {"Сербия",ENTENTE,100,150,7,"Белград"}, {"Бельгия",ENTENTE,60,150,4,"Брюссель"},
+        {"Турция",PEACE,360,300,14,"Стамбул"}, {"Болгария",PEACE,140,200,7,"София"},
+        {"Румыния",PEACE,200,200,10,"Бухарест"}, {"Греция",PEACE,100,150,5,"Афины"},
+        {"Португалия",PEACE,60,100,3,"Лиссабон"}, {"Черногория",PEACE,0,0,0,"Черногория"},
+        {"Албания",PEACE,0,0,0,"Албания"}, {"Нидерланды",PEACE,0,0,0,"Амстердам"}, {"Дания",PEACE,0,0,0,"Дания"},
+        {"Норвегия",PEACE,0,0,0,"Осло"}, {"Швеция",PEACE,0,0,0,"Стокгольм"}, {"Испания",PEACE,0,0,0,"Мадрид"},
+        {"Швейцария",PEACE,0,0,0,"Берн"},
+    };
+    rs = seed ? seed : 1;
+    day = 0; winner = -1; log_count = 0; hist_n = 0; map_version++;
+    memset(divs, 0, sizeof divs);
+    memset(countries, 0, sizeof countries);
+    for (int p = 0; p < NPROV; p++)
+        prov[p] = (Province){PROVDEF[p].name, PROVDEF[p].x, PROVDEF[p].y, PROVDEF[p].owner, PROVDEF[p].owner, PROVDEF[p].industry, PROVDEF[p].terrain};
+    memset(nadj, 0, sizeof nadj);
+    for (int i = 0; i < NEDGE; i++)
+        for (int k = 0; k < 2; k++) {
+            int a = EDGEDEF[i][k], b = EDGEDEF[i][!k];
+            if (nadj[a] < 16) { adj[a][nadj[a]] = b; adj_sea[a][nadj[a]++] = EDGEDEF[i][2]; }
+        }
+    for (int c = 0; c < NCOUNTRY; c++) {
+        Country *k = &countries[c];
+        k->name = C[c].n; k->side = C[c].side; k->alive = true; k->men = C[c].men; k->supply = C[c].sup;
+        k->morale = 100; k->focus = -1;
+        for (int p = 0; p < NPROV; p++) if (!strcmp(prov[p].name, C[c].cap)) k->capital = p;
+        k->tpl[0] = (Template){{6, 1, 1, 0, 0, 0}};
+        k->tpl[1] = (Template){{5, 1, 3, 0, 1, 0}};
+        k->tpl[2] = (Template){{1, 1, 1, 4, 0, 0}};
+        for (int s = 0; s < NSLOT; s++) k->res_tech[s] = -1;
+    }
+    static const short FLEET[NMAIN][5] = {   /* линкоры, крейсеры, подлодки, истребители, бомбардировщики */
+        {17,40,20,40,0}, {4,10,6,12,0}, {4,20,10,30,0}, {29,80,15,30,0}, {5,12,8,25,4},
+        {4,15,8,15,2}, {0,0,0,2,0}, {0,0,0,4,0}, {1,4,0,4,0}, {0,1,0,2,0}, {0,2,0,3,0}, {2,6,1,3,0}, {0,3,1,2,0},
+    };
+    for (int c = 0; c < NMAIN; c++) {
+        for (int t = 0; t < NSHIP; t++) countries[c].ships[t] = FLEET[c][t];
+        countries[c].planes[0] = FLEET[c][3]; countries[c].planes[1] = FLEET[c][4];
+    }
+    countries[GER].tech[1] = 1; countries[GER].tech[0] = 1; countries[FRA].tech[0] = 1; countries[ENG].tech[2] = 1;
+    /* войска: три из четырёх у границы с будущим противником */
+    for (int c = 0; c < NMAIN; c++) {
+        int border[NPROV], nb = 0, own[NPROV], no = 0;
+        for (int p = 0; p < NPROV; p++) {
+            if (prov[p].owner != c) continue;
+            own[no++] = p;
+            for (int k = 0; k < nadj[p]; k++) {
+                int o = prov[adj[p][k]].owner;
+                if (o != c && o < NMAIN && (countries[c].side == PEACE || countries[o].side != countries[c].side)) { border[nb++] = p; break; }
+            }
+        }
+        for (int i = 0; i < C[c].div; i++) {
+            int p = nb && i % 4 != 3 ? border[i % nb] : own[rnd(no)];
+            spawn(c, p, i % 8 == 7 ? 2 : 0);
+        }
+    }
+    /* у каждой партии свои полководцы: стороны получают случайный перевес */
+    for (int c = 0; c < NMAIN; c++) { countries[c].atk += rnd(21) - 5; countries[c].def += rnd(11); }
+    lucky = rnd(2);
+    for (int c = 0; c < NMAIN; c++) if (countries[c].side == lucky) { countries[c].atk += 10; countries[c].def += 5; }
+    say("Европа вступает в войну.");
+}
+
+/* ---------- политика ---------- */
+static void join(int c, int side) {
+    if (!countries[c].alive || countries[c].side != PEACE) return;
+    countries[c].side = side;
+    say("%s вступает в войну на стороне %s.", countries[c].name, side == ENTENTE ? "Антанты" : "Центральных держав");
+}
+
+static void remove_country_divs(int c) { for (int i = 0; i < MAXDIV; i++) if (divs[i].used && divs[i].country == c) divs[i].used = false; }
+
+static void capitulate(int c) {
+    Country *k = &countries[c];
+    int enemy = k->side == ENTENTE ? CENTRAL : ENTENTE, heir = -1;
+    static const int lead[2][2] = {{FRA, ENG}, {GER, AUH}};
+    for (int i = 0; i < 2 && heir < 0; i++) if (countries[lead[enemy][i]].alive) heir = lead[enemy][i];
+    k->alive = false;
+    say("%s капитулирует!", k->name);
+    remove_country_divs(c);
+    for (int p = 0; p < NPROV && heir >= 0; p++) if (prov[p].owner == c) prov[p].owner = heir;
+    map_version++;
+}
+
+static void revolution(void) {       /* Россия выходит из войны, оставаясь на карте */
+    say("Революция в России! Заключён сепаратный мир.");
+    for (int p = 0; p < NPROV; p++)
+        if (prov[p].owner != RUS && prov[p].core == RUS && countries[prov[p].owner].side == CENTRAL) prov[p].core = prov[p].owner;
+        else if (prov[p].core != RUS && prov[p].owner == RUS) prov[p].owner = prov[p].core;
+    countries[RUS].side = PEACE;
+    remove_country_divs(RUS);
+    for (int i = 0; i < MAXDIV; i++)
+        if (divs[i].used && prov[divs[i].prov].owner == RUS) divs[i].prov = countries[divs[i].country].capital;
+    map_version++;
+}
+
+static void politics(void) {
+    static const struct { int day, c, side; } J[] = {
+        {95, TUR, CENTRAL}, {297, ITA, ENTENTE}, {440, BUL, CENTRAL}, {590, POR, ENTENTE}, {757, ROM, ENTENTE}, {1064, GRE, ENTENTE}};
+    for (unsigned i = 0; i < sizeof J / sizeof J[0]; i++) if (day == J[i].day) join(J[i].c, J[i].side);
+    if (day == 980) say("США объявляют войну Германии: пошли поставки и добровольцы.");
+    if (day > 980 && day % 30 == 0) {
+        if (countries[FRA].alive) { countries[FRA].supply += 250; countries[FRA].men += 25; }
+        if (countries[ENG].alive) { countries[ENG].supply += 250; countries[ENG].men += 25; }
+    }
+    if (day > 900 && countries[RUS].alive && countries[RUS].side == ENTENTE && countries[RUS].morale < 40) revolution();
+}
+
+/* ---------- экономика, исследования, программы ---------- */
+static void economy(void) {
+    for (int c = 0; c < NMAIN; c++) {
+        Country *k = &countries[c];
+        if (!k->alive) continue;
+        k->income = country_industry(c) * (100 + k->factories_bonus + k->tech[2] * 12) / 100 * 3;
+        if (c == ENG) k->income += 30;
+        if (k->side == CENTRAL) k->income = k->income * (100 - (sea_control(ENTENTE) - 40) / 2) / 100;   /* блокада */
+        if (c == ENG || c == FRA) k->income = k->income * (100 - sub_pressure()) / 100;
+        k->supply += k->income; if (k->supply > 4000) k->supply = 4000;
+        k->men += 3 + k->men_bonus;
+    }
+}
+
+static void research(int c) {
+    Country *k = &countries[c];
+    for (int s = 0; s < NSLOT; s++) {
+        int t = k->res_tech[s];
+        if (t >= 0) {
+            if (--k->res_left[s] > 0) continue;
+            k->tech[t]++; k->res_tech[s] = -1;
+            if (t == 4 && k->tech[t] == 1) { say("%s: первые танки!", k->name); k->tpl[1].bat[5] = 2; }
+            continue;
+        }
+        int best = -1, bs = 1000;
+        for (int i = 0; i < NTECH; i++) {
+            if (k->tech[i] >= TECH_MAX[i] || year() < TECH_YEAR[i] + k->tech[i] / 2) continue;
+            if (k->res_tech[0] == i || k->res_tech[1] == i) continue;
+            int score = k->tech[i] * 10 + rnd(15);
+            if (score < bs) { bs = score; best = i; }
+        }
+        if (best < 0) continue;
+        k->res_tech[s] = best;
+        k->res_left[s] = (120 + k->tech[best] * 60) * 100 / (100 + k->speed_res + (c == GER ? 15 : c == RUS ? -15 : 0));
+    }
+}
+
+static void focuses(int c) {
+    Country *k = &countries[c];
+    if (k->focus >= 0) {
+        if (--k->focus_left > 0) return;
+        const Focus *f = focus_get(c, k->focus);
+        switch (f->kind) {
+        case F_IND: k->factories_bonus += f->val; break;
+        case F_MEN: k->men += f->val; break;
+        case F_SUP: k->supply += f->val; break;
+        case F_ATK: k->atk += f->val; break;
+        case F_DEF: k->def += f->val; break;
+        case F_MORALE: k->morale += f->val; break;
+        case F_RES: k->speed_res += f->val; break;
+        }
+        if (c < 6) say("%s: программа «%s».", k->name, f->name);
+        k->focus_done |= 1u << k->focus; k->focus = -1;
+        return;
+    }
+    for (int tries = 0; tries < 20; tries++) {
+        int f = rnd(NFOCUS);
+        if (!(k->focus_done >> f & 1)) { k->focus = f; k->focus_left = 90; return; }
+    }
+}
+
+/* ---------- снабжение ---------- */
+static void supply_lines(void) {
+    static unsigned char ok[2][NPROV];
+    memset(ok, 0, sizeof ok);
+    for (int side = 0; side < 2; side++) {
+        int q[NPROV], h = 0, t = 0;
+        for (int c = 0; c < NMAIN; c++) {
+            int p = countries[c].capital;
+            if (countries[c].alive && countries[c].side == side && allied(c, prov[p].owner)) { ok[side][p] = 1; q[t++] = p; }
+        }
+        while (h < t) {
+            int a = q[h++];
+            for (int k = 0; k < nadj[a]; k++) {
+                int b = adj[a][k];
+                if (ok[side][b] || countries[prov[b].owner].side != side || (adj_sea[a][k] && side != ENTENTE)) continue;
+                ok[side][b] = 1; q[t++] = b;
+            }
+        }
+    }
+    for (int i = 0; i < MAXDIV; i++)
+        if (divs[i].used && countries[divs[i].country].side != PEACE)
+            divs[i].supplied = ok[countries[divs[i].country].side][divs[i].prov];
+}
+
+/* ---------- бои ---------- */
 static bool hostile_in(int p, int c) {
     for (int i = 0; i < MAXDIV; i++)
         if (divs[i].used && divs[i].prov == p && enemies(c, divs[i].country)) return true;
     return false;
 }
 
-static void capitulate(int loser, int by) {
-    countries[loser].alive = false;
-    for (int i = 0; i < MAXDIV; i++)
-        if (divs[i].used && divs[i].country == loser) divs[i].used = false;
-    for (int p = 0; p < NPROV; p++)
-        if (prov[p].owner == loser) prov[p].owner = by;
+static void lose_men(Division *d, int dmg) {
+    Country *k = &countries[d->country];
+    int men = tpl_stats(d->country, d->tpl).men;
+    int before = d->str;
+    d->str -= dmg; if (d->str < 0) d->str = 0;
+    k->losses += (before - d->str) * men * 12;       /* человек */
+    if ((before - d->str) && rnd(1000) < (before - d->str) * men) k->morale--;
+}
+
+static void destroy(Division *d, int by) {
+    d->used = false;
+    countries[d->country].destroyed++;
+    if (by >= 0) countries[by].taken++;
+}
+
+static void retreat(Division *d, int by) {
+    int p = d->prov;
+    for (int k = 0; k < nadj[p]; k++) {
+        int q = adj[p][k];
+        if (!adj_sea[p][k] && allied(d->country, prov[q].owner) && !hostile_in(q, d->country)) { d->prov = q; d->target = -1; d->dug = 0; return; }
+    }
+    lose_men(d, 100);
+    say("%s: дивизия окружена и уничтожена (%s).", countries[d->country].name, prov[p].name);
+    destroy(d, by);
+}
+
+static void battles(void) {
+    static short att[NPROV][40], def[NPROV][40];
+    static unsigned char na[NPROV], nd[NPROV];
+    memset(na, 0, sizeof na); memset(nd, 0, sizeof nd);
+    for (int i = 0; i < MAXDIV; i++) {
+        Division *d = &divs[i];
+        if (!d->used) continue;
+        if (d->target >= 0 && na[d->target] < 40 && enemies(d->country, prov[d->target].owner)) att[d->target][na[d->target]++] = i;
+    }
+    for (int i = 0; i < MAXDIV; i++) {
+        Division *d = &divs[i];
+        if (d->used && na[d->prov] && nd[d->prov] < 40 && enemies(d->country, divs[att[d->prov][0]].country)) def[d->prov][nd[d->prov]++] = i;
+    }
+    for (int p = 0; p < NPROV; p++) {
+        if (!na[p] || !nd[p]) continue;
+        int atk = 0, dfn = 0, width = 0, used_a = 0;
+        for (int i = 0; i < na[p] && width < 80; i++, used_a++) {
+            Division *d = &divs[att[p][i]];
+            Stats s = tpl_stats(d->country, d->tpl);
+            width += s.width;
+            atk += s.attack * d->str / 100 * (d->supplied ? 100 : 50) / 100;
+        }
+        width = 0;
+        for (int i = 0; i < nd[p] && width < 80; i++) {
+            Division *d = &divs[def[p][i]];
+            Stats s = tpl_stats(d->country, d->tpl);
+            width += s.width;
+            dfn += s.defense * d->str / 100 * (130 + d->dug * 3) / 100 * (d->supplied ? 100 : 60) / 100;
+        }
+        static const int TER[4] = {100, 60, 75, 65};
+        atk = atk * TER[prov[p].terrain] / 100;
+        atk = atk * (75 + air_control(countries[divs[att[p][0]].country].side) / 2) / 100;   /* господство в воздухе */
+        if (winter()) atk = atk * 75 / 100;
+        /* урон по организации и по людям; в защите выгоднее */
+        int to_def = atk / 14 + 1 + rnd(2), to_att = dfn / 14 + 1 + rnd(3);
+        for (int k = 0; k < to_def; k++) {
+            Division *d = &divs[def[p][rnd(nd[p])]];
+            d->org -= 4; if (rnd(2)) lose_men(d, 2);
+        }
+        for (int k = 0; k < to_att; k++) {
+            Division *d = &divs[att[p][rnd(used_a)]];
+            d->org -= 4; if (rnd(2)) lose_men(d, 2);
+        }
+        for (int i = 0; i < na[p]; i++) {
+            Division *d = &divs[att[p][i]];
+            if (d->str <= 10) destroy(d, prov[p].owner);
+            else if (d->org < 20) { d->target = -1; d->org = d->org < 0 ? 0 : d->org; }
+        }
+        for (int i = 0; i < nd[p]; i++) {
+            Division *d = &divs[def[p][i]];
+            int by = divs[att[p][0]].country;
+            if (d->str <= 10) destroy(d, by);
+            else if (d->org < 15) { d->org = 10; retreat(d, by); }
+        }
+    }
 }
 
 static void capture(int p, int c) {
     int old = prov[p].owner;
     if (!enemies(c, old)) return;
-    prov[p].owner = c;
-    /* капитуляция: столица пала и потеряно больше половины земель */
-    if (!countries[old].alive) return;
-    int all = 0, held = 0;
-    for (int q = 0; q < NPROV; q++)
-        if (MAP[q].owner == old) { all++; held += prov[q].owner == old; }
-    if (prov[countries[old].capital].owner != old && held * 2 <= all) capitulate(old, c);
+    /* освобождённая земля возвращается хозяину */
+    int core = prov[p].core, to = countries[core].alive && allied(c, core) ? core : c;
+    prov[p].owner = to;
+    map_version++;
+    countries[old].lost_prov++;
+    countries[old].morale -= prov[p].industry / 2 + (p == countries[old].capital ? 20 : 0);
+    if (prov[p].industry >= 3) say("%s берёт %s.", countries[c].name, p[prov].name);
 }
 
-/* бой: все атакующие на провинцию против всех защитников */
-static void battles(void) {
-    for (int p = 0; p < NPROV; p++) {
-        int def[MAXDIV], att[MAXDIV], nd = 0, na = 0;
-        for (int i = 0; i < MAXDIV; i++) {
-            Division *d = &divs[i];
-            if (!d->used || d->target != p || !enemies(d->country, prov[p].owner)) continue;
-            if (hostile_in(p, d->country)) att[na++] = i;
-        }
-        if (!na) continue;
-        for (int i = 0; i < MAXDIV; i++)
-            if (divs[i].used && divs[i].prov == p && enemies(divs[att[0]].country, divs[i].country)) def[nd++] = i;
-        if (!nd) continue;
-        /* не больше 8 дивизий на участке с каждой стороны; защита выгоднее */
-        for (int k = 0; k < na && k < 8; k++) divs[def[rand() % nd]].str -= 1 + rand() % 3;
-        for (int k = 0; k < nd && k < 8; k++) divs[att[rand() % na]].str -= 2 + rand() % 5;
-        for (int k = 0; k < na; k++)   /* выдохшиеся отменяют атаку */
-            if (divs[att[k]].str < 30) divs[att[k]].target = -1;
-        for (int k = 0; k < nd; k++) {
-            Division *d = &divs[def[k]];
-            if (d->str >= 25) continue;
-            int back = -1;               /* отступаем; некуда - окружение */
-            for (int q = 0; q < NPROV && back < 0; q++)
-                if (adjacent(p, q, d->country) && prov[q].owner == d->country && !hostile_in(q, d->country)) back = q;
-            if (back < 0) d->used = false;
-            else { d->prov = back; d->target = -1; }
-        }
+static void check_fallen(void) {
+    for (int c = 0; c < NMAIN; c++) {
+        Country *k = &countries[c];
+        if (!k->alive || k->side == PEACE) continue;
+        int all = 0, held = 0;
+        for (int p = 0; p < NPROV; p++)
+            if (prov[p].core == c) { all += prov[p].industry + 1; if (prov[p].owner == c) held += prov[p].industry + 1; }
+        bool overrun = prov[k->capital].owner != c && held * 100 < all * 55;
+        if (overrun || held * 100 < all * 30 || k->morale <= 0) capitulate(c);
     }
 }
 
@@ -191,112 +570,145 @@ static void movement(void) {
         if (!d->used || d->target < 0) continue;
         int t = d->target;
         if (!can_enter(d->country, t)) { d->target = -1; continue; }
-        if (d->days) d->days--;
+        if (d->days > 0) d->days--;
         if (d->days || hostile_in(t, d->country)) continue;
-        d->prov = t; d->target = -1;
+        d->prov = t; d->target = -1; d->dug = 0;
         capture(t, d->country);
     }
 }
 
-static void economy(void) {
+/* ---------- искусственный интеллект ---------- */
+static void order(Division *d, int q) {
+    Stats s = tpl_stats(d->country, d->tpl);
+    d->target = q; d->days = s.move_days * (prov[q].terrain ? 3 : 2) / 2 * (enemies(d->country, prov[q].owner) ? 2 : 1); d->dug = 0;
+}
+
+static void ai(int side) {
+    static short mine[NPROV], foe[NPROV], dist[NPROV];
+    memset(mine, 0, sizeof mine); memset(foe, 0, sizeof foe);
+    for (int i = 0; i < MAXDIV; i++) {
+        Division *d = &divs[i];
+        if (!d->used) continue;
+        int s = countries[d->country].side;
+        if (s == side) mine[d->target >= 0 ? d->target : d->prov]++;
+        else if (s == !side) foe[d->prov]++;
+    }
+    /* расстояние до фронта */
+    int q[NPROV], h = 0, t = 0;
     for (int p = 0; p < NPROV; p++) {
-        Country *k = &countries[prov[p].owner];
-        k->supply += prov[p].industry * 2;
+        dist[p] = -1;
+        if (countries[prov[p].owner].side != side) continue;
+        for (int k = 0; k < nadj[p]; k++)
+            if (!adj_sea[p][k] && countries[prov[adj[p][k]].owner].side == !side) { dist[p] = 0; q[t++] = p; break; }
     }
-    for (int c = 0; c < NCOUNTRY; c++) {
-        if (countries[c].supply > 999) countries[c].supply = 999;
-        if (countries[c].alive && c != NEU) countries[c].men += 2;
-    }
-}
-
-static int threat(int p, int c) {   /* вражеские дивизии по соседству */
-    int n = 0;
-    for (int i = 0; i < MAXDIV; i++)
-        if (divs[i].used && enemies(c, divs[i].country) && adjacent(p, divs[i].prov, divs[i].country)) n++;
-    return n;
-}
-
-/* расстояние до фронта: шаг к ближайшей вражеской провинции */
-static int step_to_front(int from, int c) {
-    int q[NPROV], first[NPROV], h = 0, t = 0;
-    for (int i = 0; i < NPROV; i++) first[i] = -1;
-    q[t++] = from; first[from] = from;
     while (h < t) {
         int a = q[h++];
-        for (int b = 0; b < NPROV; b++) {
-            if (first[b] >= 0 || !adjacent(a, b, c) || !can_enter(c, b)) continue;
-            first[b] = a == from ? b : first[a];
-            if (enemies(c, prov[b].owner)) return first[b];
-            q[t++] = b;
+        for (int k = 0; k < nadj[a]; k++) {
+            int b = adj[a][k];
+            if (dist[b] < 0 && countries[prov[b].owner].side == side) { dist[b] = dist[a] + 1; q[t++] = b; }
         }
-    }
-    return -1;
-}
-
-static void ai(void) {
-    for (int c = 0; c < NEU; c++) {
-        Country *k = &countries[c];
-        if (c == player || !k->alive || k->side == PEACE) continue;
-        int best = -1, bs = -1000;           /* набор у самой угрожаемой провинции */
-        for (int p = 0; p < NPROV; p++)
-            if (prov[p].owner == c) {
-                int s = threat(p, c) - count_divs(p, c) + (p == k->capital);
-                if (s > bs) { bs = s; best = p; }
-            }
-        if (best >= 0) recruit(c, best);
     }
     for (int i = 0; i < MAXDIV; i++) {
         Division *d = &divs[i];
-        int c = d->country, p = d->prov;
-        if (!d->used || c == player || countries[c].side == PEACE || d->target >= 0 || d->str < 70) continue;
-        int goal = -1, weakest = 9999, front = 0;
-        for (int q = 0; q < NPROV; q++) {
-            if (!adjacent(p, q, c) || !enemies(c, prov[q].owner)) continue;
-            front = 1;
-            int e = count_divs(q, -1);
-            if (e < weakest) { weakest = e; goal = q; }
+        if (!d->used || countries[d->country].side != side || d->target >= 0) continue;
+        Stats s = tpl_stats(d->country, d->tpl);
+        if (d->org < s.org * 7 / 10) continue;
+        int p = d->prov;
+        if (dist[p] == 0) {                       /* на фронте: атаковать слабое место */
+            int goal = -1, weakest = 999;
+            for (int k = 0; k < nadj[p]; k++) {
+                int n = adj[p][k];
+                if (adj_sea[p][k] || countries[prov[n].owner].side != !side) continue;
+                if (foe[n] * 3 - mine[n] < weakest) { weakest = foe[n] * 3 - mine[n]; goal = n; }
+            }
+            /* сначала закрыть дыры в обороне */
+            int gap = -1;
+            for (int k = 0; k < nadj[p]; k++) {
+                int n = adj[p][k];
+                if (!adj_sea[p][k] && countries[prov[n].owner].side == side && dist[n] == 0 && !mine[n]) gap = n;
+            }
+            if (gap >= 0 && mine[p] > 1) { order(d, gap); mine[gap]++; mine[p]--; continue; }
+            if (goal >= 0 && mine[p] > 1 && mine[p] + mine[goal] > foe[goal] * 2 + 1 && rnd(foe[goal] ? (winter() ? 90 : 35) : 8) == 0) {
+                order(d, goal); mine[goal]++; mine[p]--;
+                continue;
+            }
         }
-        if (front) {
-            if (count_divs(p, c) > weakest + 1 || (weakest == 0 && count_divs(p, c) > 1)) { d->target = goal; d->days = MOVE_DAYS; }
-        } else {
-            goal = step_to_front(p, c);
-            if (goal >= 0 && !enemies(c, prov[goal].owner) && rand() % 3 == 0) { d->target = goal; d->days = MOVE_DAYS; }
+        /* перейти туда, где войск не хватает */
+        int best = -1, bs = dist[p] == 0 ? mine[p] - foe[p] : 999;
+        for (int k = 0; k < nadj[p]; k++) {
+            int n = adj[p][k];
+            if (countries[prov[n].owner].side != side || dist[n] < 0 || !passable(p, k, d->country)) continue;
+            int threat = 0;
+            for (int j = 0; j < nadj[n]; j++) threat += foe[adj[n][j]];
+            if (dist[p] == 0) {
+                int need = mine[n] - threat / 2;
+                if (dist[n] == 0 && mine[p] > 2 && need < bs - 2) { bs = need; best = n; }
+            } else if (dist[p] > 0 && dist[n] < dist[p] && mine[n] - threat / 2 < bs) { bs = mine[n] - threat / 2; best = n; }
+        }
+        if (best >= 0 && rnd(3) == 0) { order(d, best); mine[best]++; mine[p]--; }
+        else if (dist[p] < 0 && countries[d->country].side == ENTENTE && d->country == ENG && rnd(20) == 0)
+            for (int k = 0; k < nadj[p]; k++) if (adj_sea[p][k] && allied(ENG, prov[adj[p][k]].owner)) { order(d, adj[p][k]); break; }
+    }
+}
+
+static void recruit_all(void) {
+    for (int c = 0; c < NMAIN; c++) {
+        Country *k = &countries[c];
+        if (!k->alive || k->side == PEACE) continue;
+        for (int n = 0; n < 2; n++) {
+            int r = rnd(10), tp = r < 6 ? 0 : r < 9 ? 1 : 2;
+            Stats s = tpl_stats(c, tp);
+            if (k->men < s.men * 3 || k->supply < s.cost * 2 || country_divs(c) >= 16 + country_industry(c)) break;
+            int best = -1, bs = -100000;
+            for (int p = 0; p < NPROV; p++) {
+                if (prov[p].owner != c || !prov[p].industry || hostile_in(p, c)) continue;
+                int near = 0;
+                for (int j = 0; j < nadj[p]; j++) near += countries[prov[adj[p][j]].owner].side == !k->side;
+                int score = near * 20 + prov[p].industry + rnd(10);
+                if (score > bs) { bs = score; best = p; }
+            }
+            if (best >= 0 && spawn(c, best, tp)) { k->men -= s.men; k->supply -= s.cost; }
         }
     }
 }
 
-static void join(int c, int side) { if (countries[c].alive) countries[c].side = side; }
-
+/* ---------- ход дня ---------- */
 void game_tick(void) {
     if (winner >= 0) return;
     day++;
-    /* старт 1 августа 1914 */
-    if (day == 95)  join(TUR, CENTRAL);
-    if (day == 297) join(ITA, ENTENTE);
-    if (day == 440) join(BUL, CENTRAL);
-    if (day == 757) join(ROM, ENTENTE);
-    if (day == 1064) join(GRE, ENTENTE);
-    ai();
+    politics();
+    for (int c = 0; c < NMAIN; c++) if (countries[c].alive) { research(c); focuses(c); if (countries[c].morale > 100) countries[c].morale = 100; }
+    if (day % 3 == 0) supply_lines();
+    ai(day & 1);
     battles();
     movement();
-    for (int i = 0; i < MAXDIV; i++)
-        if (divs[i].used && divs[i].str < 100 && divs[i].target < 0 && countries[divs[i].country].supply > 0) {
-            divs[i].str += 2; if (divs[i].str > 100) divs[i].str = 100;
-            if (day % 5 == 0) countries[divs[i].country].supply--;
-        }
-    if (day % 7 == 0) economy();
-    if (!countries[GER].alive && !countries[AUH].alive) winner = ENTENTE;
-    if (!countries[FRA].alive && !countries[RUS].alive) winner = CENTRAL;
-}
-
-void date_str(char *out, int n) {
-    static const int len[12] = {31,28,31,30,31,30,31,31,30,31,30,31};
-    static const char *mn[12] = {"янв","фев","мар","апр","мая","июн","июл","авг","сен","окт","ноя","дек"};
-    int y = 1914, m = 7, d = day;
-    for (;;) {
-        int l = len[m] + (m == 1 && y % 4 == 0);
-        if (d < l) break;
-        d -= l; if (++m == 12) { m = 0; y++; }
+    for (int i = 0; i < MAXDIV; i++) {
+        Division *d = &divs[i];
+        if (!d->used || d->target >= 0) continue;
+        Country *k = &countries[d->country];
+        Stats s = tpl_stats(d->country, d->tpl);
+        if (d->dug < 25) d->dug++;
+        if (!d->supplied) { d->org -= 3; if (d->org <= 0) { d->org = 0; lose_men(d, 4); if (d->str <= 10) destroy(d, -1); } continue; }
+        if (d->org < s.org) { d->org += 4; if (d->org > s.org) d->org = s.org; }
+        if (d->str < 100 && day % 7 == 0 && k->men > 2 && k->supply >= 5) { d->str += 6; if (d->str > 100) d->str = 100; k->men--; k->supply -= 3; }
     }
-    snprintf(out, n, "%d %s %d", d + 1, mn[m], y);
+    if (day % 7 == 0) {
+        economy();
+        naval();
+        air_war();
+        recruit_all();
+        if (hist_n == HIST) { memmove(history[0], history[0] + 1, (HIST - 1) * sizeof(int)); memmove(history[1], history[1] + 1, (HIST - 1) * sizeof(int)); hist_n--; }
+        history[0][hist_n] = history[1][hist_n] = 0;
+        for (int i = 0; i < MAXDIV; i++)
+            if (divs[i].used && countries[divs[i].country].side >= 0) history[countries[divs[i].country].side][hist_n] += divs[i].str / 10;
+        hist_n++;
+    }
+    /* усталость от долгой войны */
+    if (day > 720 && day % 25 == 0)
+        for (int c = 0; c < NMAIN; c++) if (countries[c].side >= 0) countries[c].morale -= countries[c].side == lucky ? rnd(2) : 2 + (countries[c].supply < 100) + (countries[c].men < 20);
+    check_fallen();
+    int w = -1;
+    if (!countries[GER].alive) w = ENTENTE;
+    if (!countries[FRA].alive) w = CENTRAL;
+    if (w >= 0) { winner = w; say(w == ENTENTE ? "Антанта победила в войне." : "Центральные державы победили в войне."); }
 }
