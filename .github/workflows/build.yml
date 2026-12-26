@@ -1,4 +1,4 @@
-name: build-3dsx
+name: build-3ds
 on: [push, workflow_dispatch]
 jobs:
   build:
@@ -7,7 +7,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make
+      - run: sh cia/build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: front1914
-          path: front1914.3dsx
+          path: |
+            front1914.cia
+            front1914.3dsx
