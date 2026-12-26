@@ -1,7 +1,7 @@
 BasicInfo:
   Title: Front1914
   ProductCode: CTR-P-F914
-  Logo: Homebrew
+  Logo: None
 
 TitleInfo:
   Category: Application
@@ -12,7 +12,7 @@ Option:
   FreeProductCode: true
   MediaFootPadding: false
   EnableCrypt: false
-  EnableCompress: false
+  EnableCompress: true
 
 AccessControlInfo:
   CoreVersion: 2

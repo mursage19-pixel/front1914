@@ -10,7 +10,7 @@ enum { PEACE = -1, ENTENTE = 0, CENTRAL = 1 };
 #define NTPL 3                         /* шаблоны дивизий */
 #define NTECH 6
 #define NSLOT 2                        /* одновременные исследования */
-#define NFOCUS 10
+#define NFOCUS 15
 #define HIST 240
 #define NLOG 40
 #define NSEA 4
@@ -29,7 +29,7 @@ typedef struct {
     int ships[NSHIP], ships_lost, planes[NAIR], planes_lost;
 } Country;
 typedef struct { const char *name; short x, y; unsigned char owner, core, industry, terrain; } Province;
-typedef struct { bool used, supplied; unsigned char country, tpl; short prov, target, days, str, org, dug; } Division;
+typedef struct { bool used, supplied; unsigned char country, tpl; short prov, target, days, str, org, dug, total; } Division;
 
 extern Country countries[NCOUNTRY];
 extern Province prov[NPROV];
@@ -48,6 +48,8 @@ extern const int TECH_MAX[NTECH];
 
 void game_init(unsigned seed);
 void game_tick(void);
+void game_continue(void);
+extern int war_no;
 Stats tpl_stats(int country, int tpl);
 bool bat_unlocked(int country, int bat);
 void tpl_change(int country, int tpl, int bat, int delta);
@@ -67,3 +69,4 @@ int  air_control(int side);            /* 0..100, доля истребител�
 int  sub_pressure(void);               /* %, потери конвоев Антанты */
 int fort_level(int p);
 const char *general_name(int c);
+const char *alliance_name(int country);

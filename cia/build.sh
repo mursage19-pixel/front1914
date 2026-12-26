@@ -11,4 +11,4 @@ BT=/tmp/bt/output/linux-x86_64/bannertool
 $BT makebanner -i cia/banner.png -a cia/silence.wav -o /tmp/banner.bnr
 $BT makesmdh -s "Front 1914" -l "Front 1914" -p "homebrew" -i cia/icon.png -o /tmp/icon.icn
 /tmp/ctr/makerom/bin/makerom -f cia -o front1914.cia -elf front1914.elf -rsf cia/app.rsf \
-    -icon /tmp/icon.icn -banner /tmp/banner.bnr -exefslogo -target t
+    -icon /tmp/icon.icn -banner /tmp/banner.bnr -target t -DAPP_ENCRYPTED=false

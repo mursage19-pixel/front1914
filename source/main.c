@@ -99,22 +99,52 @@ static void draw_map(void) {
     for (int i = 0; i < MAXDIV; i++) {
         Division *d = &divs[i];
         if (!d->used) continue;
-        n[d->prov]++; own[d->prov] = d->country;
-        if (d->target >= 0) {
-            float ax = (prov[d->prov].x - ox) * z, ay = (prov[d->prov].y - oy) * z;
-            float bx = (prov[d->target].x - ox) * z, by = (prov[d->target].y - oy) * z;
-            C2D_DrawLine(ax, ay, ccol(d->country), (ax + bx) / 2, (ay + by) / 2, WHITE, 1.5f, 0.3f);
-        }
+        if (d->target < 0) { n[d->prov]++; own[d->prov] = d->country; continue; }
+        /* дивизия в пути: едет по карте от провинции к провинции */
+        float k = d->total ? 1.0f - (float)d->days / d->total : 0;
+        float ax = (prov[d->prov].x - ox) * z, ay = (prov[d->prov].y - oy) * z;
+        float bx = (prov[d->target].x - ox) * z, by = (prov[d->target].y - oy) * z;
+        float x = ax + (bx - ax) * k, y = ay + (by - ay) * k;
+        if (x < -8 || y < -8 || x > 328 || y > 248) continue;
+        float w = zoom ? 10 : 4, h = zoom ? 7 : 3;
+        C2D_DrawLine(x, y, ccol(d->country), bx, by, ccol(d->country), 1, 0.25f);
+        box(x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2, WHITE);
+        box(x - w / 2, y - h / 2, w, h, ccol(d->country));
+        if (zoom) box(x - w / 2, y + h / 2 - 2, w * d->str / 100, 2, RGB(90,230,90));
     }
     for (int p = 0; p < NPROV; p++) {
         float x = (prov[p].x - ox) * z, y = (prov[p].y - oy) * z;
         if (!n[p] || x < -8 || y < -8 || x > 328 || y > 248) continue;
-        if (zoom == 0) { float s = n[p] > 5 ? 5 : 3; box(x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2, RGB(0,0,0)); box(x - s / 2, y - s / 2, s, s, ccol(own[p])); }
+        if (zoom == 0) { float s = n[p] > 4 ? 5 : 3; box(x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2, RGB(0,0,0)); box(x - s / 2, y - s / 2, s, s, ccol(own[p])); }
         else {
             box(x - 7, y - 6, 14, 12, RGB(0,0,0));
             box(x - 7, y + 4, 14, 2, ccol(own[p]));
             text(x - (n[p] > 9 ? 6 : 3), y - 7, 0.38f, WHITE, "%d", n[p]);
         }
+    }
+    /* самолёты: звенья летают от столиц к фронту и обратно */
+    static unsigned tick;
+    tick++;
+    for (int c = 0, shown = 0; c < NCOUNTRY && shown < 24; c++) {
+        const Country *k = &countries[c];
+        int planes = k->planes[AIR_FIGHTER] + k->planes[AIR_BOMBER];
+        if (!k->alive || k->side == PEACE || !planes) continue;
+        int wings = 1 + planes / 60;
+        for (int i = 0, seen = 0; i < MAXDIV && seen < wings && seen < 4; i += 7) {
+            if (!divs[i].used || divs[i].country != c || divs[i].target < 0) continue;
+            seen++; shown++;
+            float t = ((tick * 2 + i * 13) % 200) / 100.0f;
+            if (t > 1) t = 2 - t;
+            const Province *a = &prov[k->capital], *b = &prov[divs[i].target];
+            float x = (a->x + (b->x - a->x) * t - ox) * z, y = (a->y + (b->y - a->y) * t - oy) * z;
+            float s = zoom ? 5 : 3;
+            C2D_DrawLine(x - s, y, WHITE, x + s, y, WHITE, 1.5f, 0.45f);
+            C2D_DrawLine(x, y - s * 0.7f, ccol(c), x, y + s * 0.7f, ccol(c), 1.5f, 0.45f);
+        }
+    }
+    if (phase == 2) {                         /* кнопки после войны */
+        box(20, 196, 136, 34, RGB(120,50,50));  text(56, 204, 0.6f, WHITE, "Заново");
+        box(164, 196, 136, 34, RGB(50,110,70)); text(184, 204, 0.6f, WHITE, "Продолжить");
     }
 }
 
@@ -155,15 +185,18 @@ static void pg_country(void) {
 
 static void pg_table(void) {
     text(8, 34, 0.4f, GOLD, "Страна");
-    static const char *H[5] = {"дивиз.", "дух", "пром.", "резерв", "потери"};
+    static const char *H[5] = {"дивиз.", "дух", "пром.", "самол.", "альянс"};
     for (int i = 0; i < 5; i++) text(150 + i * 50, 34, 0.4f, GOLD, "%s", H[i]);
-    for (int c = 0; c < NMAIN; c++) {
+    int row = 0, first = who > 6 ? who - 6 : 0, seen = 0;
+    for (int c = 0; c < NCOUNTRY && row < 13; c++) {
         Country *k = &countries[c];
-        float y = 48 + c * 13;
-        int v[5] = {country_divs(c), k->morale, country_industry(c), k->men, k->losses / 1000};
+        if (!country_industry(c) || seen++ < first) continue;
+        float y = 48 + row++ * 13;
+        int v[4] = {country_divs(c), k->morale, country_industry(c), k->planes[0] + k->planes[1]};
         if (c == who) box(4, y, 392, 13, RGB(60,70,100));
-        text(8, y, 0.4f, k->alive ? ccol(c) : GREYT, "%s%s", k->name, !k->alive ? " (пала)" : k->side == PEACE ? " (мир)" : "");
-        for (int i = 0; i < 5; i++) text(150 + i * 50, y, 0.4f, WHITE, "%d", v[i]);
+        text(8, y, 0.4f, ccol(c), "%s", k->name);
+        for (int i = 0; i < 4; i++) text(150 + i * 44, y, 0.4f, WHITE, "%d", v[i]);
+        text(326, y, 0.34f, GOLD, "%s", alliance_name(c));
     }
 }
 
@@ -228,7 +261,7 @@ static void pg_research(void) {
     } else text(8, 140, 0.45f, GREYT, "Фокус не выбран");
     int y = 172, shown = 0;
     for (int f = 0; f < NFOCUS; f++)
-        if (k->focus_done >> f & 1) { text(8 + (shown % 2) * 195, y + shown / 2 * 11, 0.34f, GREYT, "+ %s", focus_name(who, f)); shown++; }
+        if (k->focus_done >> f & 1) { text(6 + (shown % 3) * 131, y + shown / 3 * 11, 0.3f, GREYT, "+ %s", focus_name(who, f)); shown++; }
 }
 
 static void pg_fleet(void) {
@@ -281,7 +314,7 @@ static void draw_top(int page, int speed) {
     DRAW[page]();
     if (phase == 2) {
         box(30, 220, 340, 20, RGB(120,50,50));
-        text(40, 222, 0.45f, WHITE, "История окончена. B+Y: новая война");
+        text(40, 222, 0.45f, WHITE, "Война окончена. Выбери кнопку внизу.");
     }
 }
 
@@ -325,8 +358,8 @@ int main(void) {
             if (down & KEY_DRIGHT) tpl_change(who, tpl, bat, 1);
             if (down & KEY_B) tpl = (tpl + 1) % NTPL;
         } else {
-            if (down & (KEY_DRIGHT | KEY_DDOWN)) who = (who + 1) % NMAIN;
-            if (down & (KEY_DLEFT | KEY_DUP)) who = (who + NMAIN - 1) % NMAIN;
+            if (down & (KEY_DRIGHT | KEY_DDOWN)) who = (who + 1) % NCOUNTRY;
+            if (down & (KEY_DLEFT | KEY_DUP)) who = (who + NCOUNTRY - 1) % NCOUNTRY;
         }
         circlePosition cp;
         hidCircleRead(&cp);
@@ -342,12 +375,15 @@ int main(void) {
             last = t;
         }
         clamp_view();
-        if ((up & KEY_TOUCH) && !drag) {
+        if ((up & KEY_TOUCH) && !drag && phase == 2 && last.py >= 196 && last.py < 230) {
+            if (last.px >= 20 && last.px < 156) { game_init(osGetTime()); speed = 0; dirty = 1; page = PG_LOG; }
+            else if (last.px >= 164 && last.px < 300) { game_continue(); speed = gear; page = PG_LOG; }
+        } else if ((up & KEY_TOUCH) && !drag) {
             int x = ox + last.px / ZOOM[zoom], y = oy + last.py / ZOOM[zoom];
             int v = x >= 0 && y >= 0 && x < MAP_W && y < MAP_H ? grid[y * MAP_W + x] : 255;
             if (v < NPROV) {
                 sel = v; dirty = 1;
-                if (prov[v].owner < NMAIN) who = prov[v].owner;
+                who = prov[v].owner;
                 if (page == PG_LOG) page = PG_PROV;
             }
         }
