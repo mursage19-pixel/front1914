@@ -13,8 +13,9 @@
 
 static const u8 PAL[NCOUNTRY][3] = {
     {105,105,110},{214,178,90},{64,105,200},{190,60,70},{75,145,85},{120,190,110},{150,90,170},{230,140,60},{60,160,160},
-    {160,120,80},{225,215,80},{110,185,230},{200,200,140},{140,70,60},{170,120,140},{230,120,40},{220,160,160},{110,130,170},
-    {130,160,210},{200,170,60},{210,210,210}};
+    {160,120,80},{225,215,80},{110,185,230},{200,200,140},{200,30,30},{140,70,60},{170,120,140},{230,120,40},{220,160,160},
+    {110,130,170},{130,160,210},{200,170,60},{210,210,210},{235,130,160},{90,190,200},{170,200,90},{225,235,245},
+    {80,110,140},{150,60,90},{190,170,60},{240,200,40},{150,150,190}};
 static u32 ccol(int c) { return RGB(PAL[c][0], PAL[c][1], PAL[c][2]); }
 
 static C2D_TextBuf tbuf;
@@ -118,8 +119,8 @@ static void draw_map(void) {
 }
 
 /* ---------- верхний экран ---------- */
-enum { PG_LOG, PG_COUNTRY, PG_TABLE, PG_PROV, PG_DESIGN, PG_RESEARCH, PG_FLEET, PG_GRAPH, NPAGE };
-static const char *PAGE[NPAGE] = {"Хроника", "Страна", "Все страны", "Провинция", "Конструктор дивизий", "Наука и фокусы", "Флот и авиация", "Графики"};
+enum { PG_LOG, PG_COUNTRY, PG_TABLE, PG_PROV, PG_DESIGN, PG_RESEARCH, PG_FLEET, PG_GRAPH, PG_PEACE, NPAGE };
+static const char *PAGE[NPAGE] = {"Хроника", "Страна", "Все страны", "Провинция", "Конструктор дивизий", "Наука и фокусы", "Флот и авиация", "Графики", "Конференция"};
 static int tpl = 0, bat = 0;
 
 static void pg_log(void) {
@@ -149,7 +150,7 @@ static void pg_country(void) {
     text(8, 133, 0.45f, WHITE, "Сформировано: %d     потеряно дивизий: %d", k->raised, k->destroyed);
     text(8, 148, 0.45f, WHITE, "Уничтожено вражеских: %d", k->taken);
     text(8, 163, 0.45f, WHITE, "Потери людьми: %d тыс.     сдано провинций: %d", k->losses / 1000, k->lost_prov);
-    text(8, 184, 0.45f, GOLD, "Столица: %s", prov[k->capital].name);
+    text(8, 184, 0.45f, GOLD, "Столица: %s     командующий: %s", prov[k->capital].name, general_name(who));
 }
 
 static void pg_table(void) {
@@ -172,12 +173,13 @@ static void pg_prov(void) {
     text(8, 60, 0.45f, ccol(p->owner), "Контроль: %s", countries[p->owner].name);
     if (p->core != p->owner) text(200, 60, 0.45f, ccol(p->core), "по праву: %s", countries[p->core].name);
     text(8, 75, 0.45f, WHITE, "Местность: %s     промышленность: %d", TERRAIN_NAME[p->terrain], p->industry);
-    float y = 96;
+    if (fort_level(sel)) text(8, 87, 0.4f, GOLD, "Крепость, уровень %d", fort_level(sel));
+    float y = 100;
     int shown = 0, more = 0;
     for (int i = 0; i < MAXDIV; i++) {
         Division *d = &divs[i];
         if (!d->used || d->prov != sel) continue;
-        if (shown == 9) { more++; continue; }
+        if (shown == 8) { more++; continue; }
         text(8, y, 0.4f, ccol(d->country), "%s %s", countries[d->country].name, TPL_NAME[d->tpl]);
         text(200, y, 0.4f, d->supplied ? WHITE : RGB(255,120,100), "сила %d  орг %d%s", d->str, d->org,
              !d->supplied ? "  без снабж." : d->target >= 0 ? "  идёт" : "");
@@ -260,6 +262,14 @@ static void pg_graph(void) {
         }
 }
 
+static void pg_peace(void) {
+    if (!ntreaty) { text(8, 40, 0.5f, GREYT, "Война ещё идёт: мир не подписан."); return; }
+    char d[32];
+    date_str(treaty_day, d, sizeof d);
+    text(8, 34, 0.55f, GOLD, "%s, %s", outcome, d);
+    for (int i = 0; i < ntreaty; i++) text(8, 56 + i * 13, 0.42f, WHITE, "- %s", treaty[i]);
+}
+
 static void draw_top(int page, int speed) {
     char d[32];
     date_str(day, d, sizeof d);
@@ -267,11 +277,11 @@ static void draw_top(int page, int speed) {
     text(6, 1, 0.5f, WHITE, "%s  %s", d, speed == 0 ? "ПАУЗА" : speed == 1 ? ">" : speed == 2 ? ">>" : ">>>");
     text(170, 1, 0.5f, GOLD, "%s", PAGE[page]);
     text(6, 16, 0.34f, GREYT, "A пуск  Y скорость  L/R вкладка  X зум  SELECT слой  START выход");
-    static void (*const DRAW[NPAGE])(void) = {pg_log, pg_country, pg_table, pg_prov, pg_design, pg_research, pg_fleet, pg_graph};
+    static void (*const DRAW[NPAGE])(void) = {pg_log, pg_country, pg_table, pg_prov, pg_design, pg_research, pg_fleet, pg_graph, pg_peace};
     DRAW[page]();
-    if (winner >= 0) {
-        box(30, 214, 340, 24, RGB(120,50,50));
-        text(40, 217, 0.55f, WHITE, winner == ENTENTE ? "Победа Антанты. B+Y: новая война" : "Победа Центра. B+Y: новая война");
+    if (phase == 2) {
+        box(30, 220, 340, 20, RGB(120,50,50));
+        text(40, 222, 0.45f, WHITE, "История окончена. B+Y: новая война");
     }
 }
 
@@ -341,7 +351,11 @@ int main(void) {
                 if (page == PG_LOG) page = PG_PROV;
             }
         }
-        if (speed && ++frame >= (speed == 1 ? 20 : speed == 2 ? 6 : 1)) { frame = 0; game_tick(); }
+        if (speed && ++frame >= (speed == 1 ? 20 : speed == 2 ? 6 : 1)) {
+            int before = ntreaty, was = phase;
+            frame = 0; game_tick();
+            if ((!before && ntreaty) || (was != phase)) { page = PG_PEACE; speed = 0; dirty = 1; }   /* пауза на конференции */
+        }
 
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         if (dirty || (seen != map_version && (day % 5 == 0 || !speed || speed == 1))) { paint_map(); seen = map_version; dirty = 0; }

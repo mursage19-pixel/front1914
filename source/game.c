@@ -8,6 +8,8 @@ Country countries[NCOUNTRY];
 Province prov[NPROV];
 Division divs[MAXDIV];
 int day, winner;
+int phase, ntreaty, treaty_day;
+const char *treaty[NTREATY], *outcome = "";
 unsigned map_version;
 int history[2][HIST], hist_n;
 
@@ -44,7 +46,9 @@ static const Focus OWNF[NMAIN][5] = {
  {{"Реванш за 1913",F_ATK,10},{"Македонский фронт",F_DEF,10},{"Крестьянская армия",F_MEN,50},{"Германские кредиты",F_SUP,300},{"Арсенал Софии",F_IND,10}},
  {{"Нефть Плоешти",F_SUP,400},{"Карпатские перевалы",F_DEF,10},{"Великая Румыния",F_MORALE,15},{"Французские советники",F_ATK,10},{"Призыв в сёлах",F_MEN,60}},
  {{"Единое правительство",F_MORALE,15},{"Порт Салоники",F_SUP,300},{"Горная война",F_DEF,10},{"Мобилизация островов",F_MEN,40},{"Модернизация армии",F_ATK,10}},
+/* Португалия и Красные */
  {{"Экспедиционный корпус",F_MEN,40},{"Атлантические порты",F_SUP,200},{"Республиканская армия",F_MORALE,10},{"Колонии",F_SUP,200},{"Военные советники",F_ATK,5}},
+ {{"Красная гвардия",F_MEN,120},{"Военный коммунизм",F_IND,20},{"Всё для фронта",F_SUP,400},{"Политкомиссары",F_MORALE,15},{"Первая конная",F_ATK,10}},
 };
 static const char *EFFECT_FMT[7] = {"промышленность +%d%%", "людские резервы +%d", "снаряжение +%d", "атака +%d%%", "защита +%d%%", "боевой дух +%d", "исследования +%d%%"};
 
@@ -57,6 +61,7 @@ const char *focus_effect(int c, int f) {
 }
 
 static unsigned rs;
+static bool russia_fell;
 static int lucky;                     /* чья сторона в этой партии крепче духом */
 static int rnd(int n) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs % n; }
 
@@ -90,6 +95,25 @@ void date_str(int d, char *out, int n) {
 }
 static int year(void) { return 1914 + (day + 212) / 365; }
 static bool winter(void) { int d = (day + 212) % 365; return d < 70 || d > 320; }
+
+/* ---------- крепости и полководцы ---------- */
+int fort_level(int p) {
+    static const struct { const char *n; int lv; } F[] = {
+        {"Арденны",2},{"Лотарингия",3},{"Эльзас",2},{"Кёнигсберг",2},{"Краков",2},{"Галиция",2},{"Стамбул",3},{"Триест",1},
+        {"Брест",2},{"Белград",1},{"Фландрия",1},{"Париж",2},{"Тироль",2}};
+    for (unsigned i = 0; i < sizeof F / sizeof F[0]; i++) if (!strcmp(prov[p].name, F[i].n)) return F[i].lv;
+    return 0;
+}
+const char *general_name(int c) {
+    static const char *G[NMAIN][3] = {
+        {"Мольтке","Фалькенхайн","Людендорф"}, {"Конрад","Конрад","Арц"}, {"Жоффр","Нивель","Фош"}, {"Френч","Хейг","Хейг"},
+        {"Николай Николаевич","Алексеев","Брусилов"}, {"Кадорна","Кадорна","Диас"}, {"Путник","Путник","Мишич"},
+        {"Леман","Альберт I","Альберт I"}, {"Энвер","Лиман фон Сандерс","Кемаль"}, {"Фичев","Жеков","Жеков"},
+        {"Презан","Презан","Авереску"}, {"Данглис","Параскевопулос","Параскевопулос"}, {"Тамагнини","Тамагнини","Гомеш"},
+        {"Троцкий","Вацетис","Каменев"}};
+    int y = 1914 + (day + 212) / 365;
+    return G[c][y <= 1914 ? 0 : y <= 1916 ? 1 : 2];
+}
 
 /* ---------- карта ---------- */
 static short adj[NPROV][16];
@@ -255,19 +279,23 @@ static void air_war(void) {                    /* раз в неделю */
 /* ---------- старт ---------- */
 void game_init(unsigned seed) {
     static const struct { const char *n; int side, men, sup, div; const char *cap; } C[NCOUNTRY] = {
-        {"Германия",CENTRAL,1000,1100,46,"Берлин"}, {"Австро-Венгрия",CENTRAL,700,700,30,"Вена"},
-        {"Франция",ENTENTE,520,700,27,"Париж"}, {"Британия",ENTENTE,450,800,8,"Лондон"},
-        {"Россия",ENTENTE,1000,400,26,"Петербург"}, {"Италия",PEACE,480,500,16,"Рим"},
+        {"Германия",CENTRAL,1500,1500,70,"Берлин"}, {"Австро-Венгрия",CENTRAL,900,900,40,"Вена"},
+        {"Франция",ENTENTE,520,700,19,"Париж"}, {"Британия",ENTENTE,450,800,8,"Лондон"},
+        {"Россия",ENTENTE,700,300,18,"Петербург"}, {"Италия",PEACE,480,500,16,"Рим"},
         {"Сербия",ENTENTE,100,150,7,"Белград"}, {"Бельгия",ENTENTE,60,150,4,"Брюссель"},
         {"Турция",PEACE,360,300,14,"Стамбул"}, {"Болгария",PEACE,140,200,7,"София"},
         {"Румыния",PEACE,200,200,10,"Бухарест"}, {"Греция",PEACE,100,150,5,"Афины"},
-        {"Португалия",PEACE,60,100,3,"Лиссабон"}, {"Черногория",PEACE,0,0,0,"Черногория"},
+        {"Португалия",PEACE,60,100,3,"Лиссабон"}, {"Красные",PEACE,0,0,0,"Москва"}, {"Черногория",PEACE,0,0,0,"Черногория"},
         {"Албания",PEACE,0,0,0,"Албания"}, {"Нидерланды",PEACE,0,0,0,"Амстердам"}, {"Дания",PEACE,0,0,0,"Дания"},
         {"Норвегия",PEACE,0,0,0,"Осло"}, {"Швеция",PEACE,0,0,0,"Стокгольм"}, {"Испания",PEACE,0,0,0,"Мадрид"},
         {"Швейцария",PEACE,0,0,0,"Берн"},
+        {"Польша",PEACE,0,0,0,"Варшава"}, {"Чехословакия",PEACE,0,0,0,"Богемия"}, {"Венгрия",PEACE,0,0,0,"Будапешт"},
+        {"Финляндия",PEACE,0,0,0,"Финляндия"}, {"Эстония",PEACE,0,0,0,"Эстония"}, {"Латвия",PEACE,0,0,0,"Рига"},
+        {"Литва",PEACE,0,0,0,"Литва"}, {"Украина",PEACE,0,0,0,"Киев"}, {"Вольный город Данциг",PEACE,0,0,0,"Данциг"},
     };
     rs = seed ? seed : 1;
-    day = 0; winner = -1; log_count = 0; hist_n = 0; map_version++;
+    russia_fell = false;
+    day = 0; winner = -1; phase = 0; ntreaty = 0; outcome = ""; log_count = 0; hist_n = 0; map_version++;
     memset(divs, 0, sizeof divs);
     memset(countries, 0, sizeof countries);
     for (int p = 0; p < NPROV; p++)
@@ -296,7 +324,7 @@ void game_init(unsigned seed) {
         for (int t = 0; t < NSHIP; t++) countries[c].ships[t] = FLEET[c][t];
         countries[c].planes[0] = FLEET[c][3]; countries[c].planes[1] = FLEET[c][4];
     }
-    countries[GER].tech[1] = 1; countries[GER].tech[0] = 1; countries[FRA].tech[0] = 1; countries[ENG].tech[2] = 1;
+    countries[GER].atk=90; countries[GER].def=45; countries[AUH].atk=45; countries[AUH].def=45; countries[TUR].def=45; countries[GER].tech[1] = 1; countries[GER].tech[0] = 1; countries[FRA].tech[0] = 1; countries[ENG].tech[2] = 1;
     /* войска: три из четырёх у границы с будущим противником */
     for (int c = 0; c < NMAIN; c++) {
         int border[NPROV], nb = 0, own[NPROV], no = 0;
@@ -317,6 +345,7 @@ void game_init(unsigned seed) {
     for (int c = 0; c < NMAIN; c++) { countries[c].atk += rnd(21) - 5; countries[c].def += rnd(11); }
     lucky = rnd(2);
     for (int c = 0; c < NMAIN; c++) if (countries[c].side == lucky) { countries[c].atk += 10; countries[c].def += 5; }
+    if (lucky == CENTRAL) { countries[GER].atk += 300; countries[GER].def += 30; countries[AUH].atk += 150; countries[AUH].def += 30; countries[FRA].atk -= 90; countries[FRA].def -= 90; countries[RUS].def -= 90; countries[ENG].atk -= 90; }
     say("Европа вступает в войну.");
 }
 
@@ -335,7 +364,8 @@ static void capitulate(int c) {
     static const int lead[2][2] = {{FRA, ENG}, {GER, AUH}};
     for (int i = 0; i < 2 && heir < 0; i++) if (countries[lead[enemy][i]].alive) heir = lead[enemy][i];
     k->alive = false;
-    say("%s капитулирует!", k->name);
+    if (phase == 1) heir = c == RED ? RUS : RED;
+    say("%s: капитуляция!", k->name);
     remove_country_divs(c);
     for (int p = 0; p < NPROV && heir >= 0; p++) if (prov[p].owner == c) prov[p].owner = heir;
     map_version++;
@@ -347,22 +377,154 @@ static void revolution(void) {       /* Россия выходит из вой�
         if (prov[p].owner != RUS && prov[p].core == RUS && countries[prov[p].owner].side == CENTRAL) prov[p].core = prov[p].owner;
         else if (prov[p].core != RUS && prov[p].owner == RUS) prov[p].owner = prov[p].core;
     countries[RUS].side = PEACE;
+    russia_fell = true;
     remove_country_divs(RUS);
     for (int i = 0; i < MAXDIV; i++)
         if (divs[i].used && prov[divs[i].prov].owner == RUS) divs[i].prov = countries[divs[i].country].capital;
     map_version++;
 }
 
+static void events(void) {
+    static const struct { int day, c, morale, supply; const char *text; } EV[] = {
+        {5, BEL, 15, 0, "Бельгия отвергает ультиматум и защищает Льеж."},
+        {40, FRA, 10, 0, "Чудо на Марне: Париж мобилизует такси."},
+        {146, -1, 3, 0, "Рождественское перемирие на Западном фронте."},
+        {264, GER, 0, 200, "Под Ипром впервые применён газ."},
+        {281, ENG, 5, 0, "Торпедирована «Лузитания»."},
+        {569, FRA, 8, 0, "Верден: «Они не пройдут!»"},
+        {700, AUH, -8, 0, "Умер император Франц Иосиф."},
+        {900, GER, -5, -200, "Брюквенная зима: Германия голодает."},
+        {1010, FRA, -8, 0, "Мятежи во французских полках."},
+        {1550, -1, -3, 0, "Эпидемия испанки косит армии."},
+    };
+    for (unsigned i = 0; i < sizeof EV / sizeof EV[0]; i++) {
+        if (day != EV[i].day) continue;
+        say("%s", EV[i].text);
+        for (int c = 0; c < NMAIN; c++)
+            if (EV[i].c < 0 || EV[i].c == c) { countries[c].morale += EV[i].morale; countries[c].supply += EV[i].supply; if (countries[c].supply < 0) countries[c].supply = 0; }
+    }
+}
+
 static void politics(void) {
+    events();
     static const struct { int day, c, side; } J[] = {
         {95, TUR, CENTRAL}, {297, ITA, ENTENTE}, {440, BUL, CENTRAL}, {590, POR, ENTENTE}, {757, ROM, ENTENTE}, {1064, GRE, ENTENTE}};
     for (unsigned i = 0; i < sizeof J / sizeof J[0]; i++) if (day == J[i].day) join(J[i].c, J[i].side);
     if (day == 980) say("США объявляют войну Германии: пошли поставки и добровольцы.");
     if (day > 980 && day % 30 == 0) {
-        if (countries[FRA].alive) { countries[FRA].supply += 250; countries[FRA].men += 25; }
-        if (countries[ENG].alive) { countries[ENG].supply += 250; countries[ENG].men += 25; }
+        if (countries[FRA].alive) { countries[FRA].supply += 90; countries[FRA].men += 25; }
+        if (countries[ENG].alive) { countries[ENG].supply += 90; countries[ENG].men += 25; }
     }
     if (day > 900 && countries[RUS].alive && countries[RUS].side == ENTENTE && countries[RUS].morale < 40) revolution();
+}
+
+/* ---------- мирная конференция ---------- */
+static int find(const char *name) {
+    for (int p = 0; p < NPROV; p++) if (!strcmp(prov[p].name, name)) return p;
+    return -1;
+}
+static void give(int c, const char *list) {     /* "Имя,Имя,..." */
+    char buf[400];
+    snprintf(buf, sizeof buf, "%s", list);
+    for (char *t = strtok(buf, ","); t; t = strtok(NULL, ",")) {
+        int p = find(t);
+        if (p >= 0) prov[p].owner = prov[p].core = c;
+    }
+}
+static void note(const char *s) { if (ntreaty < NTREATY) treaty[ntreaty++] = s; say("%s", s); }
+
+static void civil_war(void) {
+    phase = 1;
+    for (int c = 0; c < NCOUNTRY; c++) countries[c].side = PEACE;
+    give(RED, "Петербург,Москва,Тверь,Новгород,Псков,Смоленск,Ярославль,Вологда,Нижний Новгород,Пенза,Орёл,Воронеж,Могилёв,Минск");
+    static const int who[2] = {RUS, RED};
+    for (int i = 0; i < 2; i++) {
+        Country *k = &countries[who[i]];
+        k->alive = true; k->side = i; k->morale = 100; k->men = 500; k->supply = 600;
+        k->atk = rnd(21); k->def = rnd(11); k->focus = -1; k->focus_done = 0;
+        k->capital = find(i ? "Москва" : "Кубань");
+    }
+    countries[RUS].name = "Белые";
+    for (int i = 0; i < 2; i++) {
+        int c = who[i], own[NPROV], no = 0, border[NPROV], nb = 0;
+        for (int p = 0; p < NPROV; p++) {
+            if (prov[p].owner != c) continue;
+            own[no++] = p;
+            for (int k = 0; k < nadj[p]; k++) if (prov[adj[p][k]].owner == who[!i]) { border[nb++] = p; break; }
+        }
+        for (int n = 0; n < 24 && no; n++) spawn(c, nb && n % 4 != 3 ? border[n % nb] : own[rnd(no)], n % 6 == 5 ? 2 : 0);
+    }
+    say("В России началась гражданская война.");
+}
+
+/* затяжная война: кто занял заметно больше, тот диктует мир.
+   Без Бельгии и куска Франции Центр победить не может. */
+static int judge(void) {
+    int gain[2] = {0, 0}, bel = 0, fra = 0;
+    for (int p = 0; p < NPROV; p++) {
+        int core = prov[p].core, o = prov[p].owner;
+        if (core == o || core >= NMAIN || countries[o].side == countries[core].side) continue;
+        if (countries[o].side < 0) continue;
+        gain[countries[o].side] += prov[p].industry + 1;
+        if (countries[o].side == CENTRAL) { bel += core == BEL; fra += core == FRA; }
+    }
+    if (gain[CENTRAL] >= gain[ENTENTE] + 20 && bel >= 2 && fra >= 1) return CENTRAL;
+    if (gain[ENTENTE] >= gain[CENTRAL] + 45) return ENTENTE;
+    return -1;
+}
+
+/* result: ENTENTE, CENTRAL или -1 (никто) */
+static void conference(int result) {
+    winner = result; treaty_day = day; ntreaty = 0; hist_n = 0;
+    bool red_russia = russia_fell || !countries[RUS].alive;
+    memset(divs, 0, sizeof divs);
+    for (int p = 0; p < NPROV; p++) prov[p].owner = prov[p].core = PROVDEF[p].owner;   /* от границ 1914 года */
+    for (int c = 0; c < NMAIN; c++) countries[c].alive = true;
+    if (result == ENTENTE) {
+        outcome = "Версальский мир";
+        countries[AUH].name = "Австрия"; countries[SER].name = "Югославия";
+        give(CZE, "Богемия,Моравия,Словакия");  give(HUN, "Будапешт");
+        give(SER, "Хорватия,Далмация,Босния,Черногория");  give(ROM, "Трансильвания,Банат,Бессарабия");
+        give(ITA, "Триест,Тироль");  give(FRA, "Эльзас,Адана");
+        give(POL, "Краков,Галиция,Варшава,Лодзь,Люблин,Позен,Померания,Брест");
+        give(DAN, "Данциг");
+        note("Австро-Венгрия распалась.");
+        note("Созданы Чехословакия, Венгрия и Югославия.");
+        note("Польша восстановлена и получает выход к морю.");
+        note("Германия теряет Данциг: теперь это вольный город.");
+        note("Эльзас возвращён Франции.");
+        note("Италия получает Триест и Тироль.");
+        note("Румыния получает Трансильванию и Бессарабию.");
+    } else if (result == CENTRAL) {
+        outcome = "Берлинский мир";
+        give(GER, "Лотарингия,Арденны");
+        give(POL, "Варшава,Лодзь,Люблин");  give(LIT, "Литва,Вильно");  give(LAT, "Рига");  give(EST, "Эстония");
+        give(UKR, "Киев,Харьков,Екатеринослав,Одесса,Чернигов,Подолье,Ровно,Полесье,Крым");
+        give(AUH, "Белград,Черногория,Албания");  give(BUL, "Ниш,Македония,Добруджа");  give(TUR, "Тифлис");
+        countries[SER].alive = false; countries[MNE].alive = false;
+        note("Германия присоединяет Лотарингию и Арденны.");
+        note("На востоке созданы зависимые Польша и Литва.");
+        note("Латвия, Эстония и Украина под опекой Берлина.");
+        note("Сербия поделена между Веной и Софией.");
+        note("Турция получает Тифлис.");
+        note("Франция платит контрибуцию, флот Антанты сокращён.");
+    } else {
+        outcome = "Мир без победителей";
+        note("Силы иссякли: подписано перемирие.");
+        note("Границы 1914 года восстановлены.");
+        note("Никто не платит контрибуций.");
+    }
+    if (red_russia) {
+        give(FIN, "Финляндия");
+        if (result != CENTRAL) { give(EST, "Эстония"); give(LAT, "Рига"); give(LIT, "Литва"); }
+        note("Финляндия объявляет независимость.");
+        note("Россия расколота: красные против белых.");
+        civil_war();
+    } else {
+        note("Российская империя сохраняется.");
+        phase = 2;
+    }
+    map_version++;
 }
 
 /* ---------- экономика, исследования, программы ---------- */
@@ -372,8 +534,8 @@ static void economy(void) {
         if (!k->alive) continue;
         k->income = country_industry(c) * (100 + k->factories_bonus + k->tech[2] * 12) / 100 * 3;
         if (c == ENG) k->income += 30;
-        if (k->side == CENTRAL) k->income = k->income * (100 - (sea_control(ENTENTE) - 40) / 2) / 100;   /* блокада */
-        if (c == ENG || c == FRA) k->income = k->income * (100 - sub_pressure()) / 100;
+        if (!phase && k->side == CENTRAL) k->income = k->income * (100 - (sea_control(ENTENTE) - 40) / 2) / 100;   /* блокада */
+        if (!phase && (c == ENG || c == FRA)) k->income = k->income * (100 - sub_pressure()) / 100;
         k->supply += k->income; if (k->supply > 4000) k->supply = 4000;
         k->men += 3 + k->men_bonus;
     }
@@ -514,8 +676,11 @@ static void battles(void) {
         }
         static const int TER[4] = {100, 60, 75, 65};
         atk = atk * TER[prov[p].terrain] / 100;
+        atk = atk * 100 / (100 + fort_level(p) * 25);
         atk = atk * (75 + air_control(countries[divs[att[p][0]].country].side) / 2) / 100;   /* господство в воздухе */
         if (winter()) atk = atk * 75 / 100;
+        /* первый удар по плану Шлиффена */
+        if (!phase && day < 120 && divs[att[p][0]].country == GER && (prov[p].core == BEL || prov[p].core == FRA)) atk = atk * 2;
         /* урон по организации и по людям; в защите выгоднее */
         int to_def = atk / 14 + 1 + rnd(2), to_att = dfn / 14 + 1 + rnd(3);
         for (int k = 0; k < to_def; k++) {
@@ -559,8 +724,10 @@ static void check_fallen(void) {
         int all = 0, held = 0;
         for (int p = 0; p < NPROV; p++)
             if (prov[p].core == c) { all += prov[p].industry + 1; if (prov[p].owner == c) held += prov[p].industry + 1; }
-        bool overrun = prov[k->capital].owner != c && held * 100 < all * 55;
-        if (overrun || held * 100 < all * 30 || k->morale <= 0) capitulate(c);
+        bool overrun = prov[k->capital].owner != c && held * 100 < all * (c == FRA ? 90 : 55);
+        /* дух на нуле без потери земель не означает поражения */
+        if (overrun || held * 100 < all * 30 || (k->morale <= 0 && held * 100 < all * 80)) capitulate(c);
+        else if (k->morale < 0) k->morale = 0;
     }
 }
 
@@ -608,6 +775,23 @@ static void ai(int side) {
             if (dist[b] < 0 && countries[prov[b].owner].side == side) { dist[b] = dist[a] + 1; q[t++] = b; }
         }
     }
+    /* общие наступления: все свободные дивизии вокруг цели бьют разом */
+    for (int g = 0; g < NPROV; g++) {
+        if (countries[prov[g].owner].side != !side || rnd((winter() ? 70 : 28) * (side == lucky ? 1 : 8))) continue;
+        static short ready[64];
+        int n = 0;
+        for (int i = 0; i < MAXDIV && n < 64; i++) {
+            Division *d = &divs[i];
+            if (!d->used || countries[d->country].side != side || d->target >= 0 || d->org < 40) continue;
+            for (int k = 0; k < nadj[d->prov]; k++)
+                if (adj[d->prov][k] == g && !adj_sea[d->prov][k]) { ready[n++] = i; break; }
+        }
+        if (n < 3 || n * 4 < foe[g] * (side == lucky ? 3 : 7)) continue;
+        for (int i = 0; i < n; i++) {
+            Division *d = &divs[ready[i]];
+            if (mine[d->prov] > 1) { mine[d->prov]--; mine[g]++; order(d, g); }
+        }
+    }
     for (int i = 0; i < MAXDIV; i++) {
         Division *d = &divs[i];
         if (!d->used || countries[d->country].side != side || d->target >= 0) continue;
@@ -627,6 +811,12 @@ static void ai(int side) {
                 int n = adj[p][k];
                 if (!adj_sea[p][k] && countries[prov[n].owner].side == side && dist[n] == 0 && !mine[n]) gap = n;
             }
+            /* в первые месяцы Германия идёт во Францию через Бельгию */
+            if (!phase && day < 100 && d->country == GER)
+                for (int k = 0; k < nadj[p]; k++) {
+                    int n = adj[p][k];
+                    if (prov[n].core == BEL && prov[n].owner == BEL && mine[p] > 1 && rnd(4) == 0) { gap = n; break; }
+                }
             if (gap >= 0 && mine[p] > 1) { order(d, gap); mine[gap]++; mine[p]--; continue; }
             if (goal >= 0 && mine[p] > 1 && mine[p] + mine[goal] > foe[goal] * 2 + 1 && rnd(foe[goal] ? (winter() ? 90 : 35) : 8) == 0) {
                 order(d, goal); mine[goal]++; mine[p]--;
@@ -674,9 +864,9 @@ static void recruit_all(void) {
 
 /* ---------- ход дня ---------- */
 void game_tick(void) {
-    if (winner >= 0) return;
+    if (phase == 2) return;
     day++;
-    politics();
+    if (!phase) politics();
     for (int c = 0; c < NMAIN; c++) if (countries[c].alive) { research(c); focuses(c); if (countries[c].morale > 100) countries[c].morale = 100; }
     if (day % 3 == 0) supply_lines();
     ai(day & 1);
@@ -704,11 +894,24 @@ void game_tick(void) {
         hist_n++;
     }
     /* усталость от долгой войны */
-    if (day > 720 && day % 25 == 0)
+    if (!phase && day > 720 && day % 25 == 0)
         for (int c = 0; c < NMAIN; c++) if (countries[c].side >= 0) countries[c].morale -= countries[c].side == lucky ? rnd(2) : 2 + (countries[c].supply < 100) + (countries[c].men < 20);
     check_fallen();
-    int w = -1;
-    if (!countries[GER].alive) w = ENTENTE;
-    if (!countries[FRA].alive) w = CENTRAL;
-    if (w >= 0) { winner = w; say(w == ENTENTE ? "Антанта победила в войне." : "Центральные державы победили в войне."); }
+    if (!phase) {
+        if (!countries[GER].alive) conference(ENTENTE);
+        else if (!countries[FRA].alive) conference(CENTRAL);
+        else if (countries[GER].morale <= 0 && countries[FRA].morale <= 0) conference(judge());
+        /* затяжная война без решающего успеха */
+        else if (day >= 1550 || (day > 900 && countries[GER].morale < 25 && countries[FRA].morale < 25)) conference(judge());
+    } else if (!countries[RED].alive || !countries[RUS].alive || day - treaty_day > 1100) {
+        int red = 0;
+        for (int p = 0; p < NPROV; p++) red += prov[p].owner == RED ? 1 : prov[p].owner == RUS ? -1 : 0;
+        bool reds = !countries[RUS].alive || (countries[RED].alive && red > 0);
+        for (int p = 0; p < NPROV; p++)
+            if (prov[p].owner == (reds ? RUS : RED)) { prov[p].owner = prov[p].core = reds ? RED : RUS; }
+        countries[RED].name = "Советская Россия"; countries[RUS].name = "Россия";
+        memset(divs, 0, sizeof divs);
+        note(reds ? "Гражданская война окончена: победили красные." : "Гражданская война окончена: победили белые.");
+        phase = 2; map_version++;
+    }
 }

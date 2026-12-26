@@ -2,8 +2,8 @@
 #include <stdbool.h>
 #include "mapdata.h"
 
-enum { GER, AUH, FRA, ENG, RUS, ITA, SER, BEL, TUR, BUL, ROM, GRE, POR, MNE, ALB, NET, DEN, NOR, SWE, SPA, SWI, NCOUNTRY };
-#define NMAIN 13                       /* страны, которые могут воевать */
+enum { GER, AUH, FRA, ENG, RUS, ITA, SER, BEL, TUR, BUL, ROM, GRE, POR, RED, MNE, ALB, NET, DEN, NOR, SWE, SPA, SWI, POL, CZE, HUN, FIN, EST, LAT, LIT, UKR, DAN, NCOUNTRY };
+#define NMAIN 14                       /* страны, которые могут воевать */
 enum { PEACE = -1, ENTENTE = 0, CENTRAL = 1 };
 #define MAXDIV 600
 #define NBAT 6                         /* типы батальонов */
@@ -35,6 +35,11 @@ extern Country countries[NCOUNTRY];
 extern Province prov[NPROV];
 extern Division divs[MAXDIV];
 extern int day, winner;
+extern int phase;                      /* 0 великая война, 1 гражданская война, 2 конец */
+#define NTREATY 14
+extern const char *treaty[NTREATY];
+extern int ntreaty, treaty_day;
+extern const char *outcome;
 extern unsigned map_version;           /* растёт, когда меняется владелец */
 extern int history[2][HIST], hist_n;   /* сила армий сторон по неделям */
 
@@ -60,3 +65,5 @@ int  sea_power(int sea, int side);
 int  sea_control(int side);            /* 0..100, доля надводных сил */
 int  air_control(int side);            /* 0..100, доля истребителей */
 int  sub_pressure(void);               /* %, потери конвоев Антанты */
+int fort_level(int p);
+const char *general_name(int c);

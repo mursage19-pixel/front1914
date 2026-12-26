@@ -1,6 +1,3 @@
-# Фронт 1914 (прототип)
-
-Сборка: установить devkitPro (в установщике выбрать 3DS Development),
-открыть терминал devkitPro в этой папке и выполнить `make`.
-Запуск: front1914.3dsx в эмуляторе Azahar или положить в папку /3ds на SD-карте
-и открыть через Homebrew Launcher.
+# Фронт 1914
+Симулятор Великой войны для 3DS (режим наблюдателя). Сборка: вкладка Actions на GitHub или `make` с devkitPro.
+Суша на карте: Natural Earth (world-atlas).
