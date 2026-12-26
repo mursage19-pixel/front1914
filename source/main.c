@@ -285,19 +285,34 @@ static void draw_top(int page, int speed) {
     }
 }
 
+/* показывает, до какого шага дошла загрузка */
+static void step(const char *s) {
+    printf("%s\n", s);
+    gfxFlushBuffers();
+    gfxSwapBuffers();
+    gspWaitForVBlank();
+}
+
 int main(void) {
     gfxInitDefault();
+    consoleInit(GFX_TOP, NULL);
+    step("Front 1914");
+    step("1: video");
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
     C2D_Prepare();
+    step("2: texture");
     C3D_RenderTarget *top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     C3D_RenderTarget *bot = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     tbuf = C2D_TextBufNew(8192);
     C3D_TexInit(&tex, 512, 512, GPU_RGB565);
     C3D_TexSetFilter(&tex, GPU_NEAREST, GPU_NEAREST);
     memset(tex.data, 0, tex.size);
+    step("3: world");
     game_init(osGetTime());
+    step("4: map");
     load_grid();
+    step("5: start");
 
     int page = PG_LOG, speed = 0, gear = 1, frame = 0, dirty = 1, drag = 0;
     unsigned seen = 0;
